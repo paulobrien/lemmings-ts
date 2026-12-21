@@ -188,6 +188,8 @@ button:active:not(:disabled), .pause-link:active { border-color: var(--color-edg
 .game-controls { padding-top: .25rem; }
 /* Windows controls echo the original desktop edition while the canvas remains uncluttered. */
 .windows-mode .game-toolbar, .windows-mode .skill-section, .windows-mode .pause-menu {
+  --color-warning: var(--color-windows-warning);
+  --color-focus: var(--color-windows-focus);
   padding: .6rem; background: #c0c0c0; color: #202020; border: 2px solid;
   border-color: #eeeeee #555555 #555555 #eeeeee;
 }
