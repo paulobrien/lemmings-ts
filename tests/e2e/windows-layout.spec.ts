@@ -8,7 +8,7 @@ test('keeps the Windows playfield and bottom status visible in fullscreen', asyn
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   await expect(canvas).toHaveAttribute('width', '960')
   await expect(canvas).toHaveAttribute('height', '440')
   const ratio = () => canvas.evaluate((element: HTMLCanvasElement) => {
@@ -76,7 +76,7 @@ test('preserves a chosen zoom and camera through fullscreen rotation and exit', 
   await page.getByRole('link', { name: 'Play Lemmings' }).tap()
   await page.getByRole('button', { name: 'Start level' }).tap()
   await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const pause = page.getByRole('region', { name: 'Paused' })
   const reset = page.getByRole('button', { name: 'Reset zoom' })
   const camera = () => canvas.evaluate((element: HTMLCanvasElement) => {

@@ -21,7 +21,7 @@ for (const edition of ['dos', 'windows'] as const) {
     await page.getByRole('link', { name: 'Play Lemmings' }).click()
     await page.getByRole('button', { name: 'Start level' }).click()
     if (edition === 'windows') await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-    const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+    const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
     await expect(canvas).toHaveAttribute('aria-describedby', /game-objective/)
     const objective = page.locator('#game-objective')
     await expect(objective).toContainText('Save at least')

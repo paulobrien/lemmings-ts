@@ -23,7 +23,7 @@ const mock = vi.hoisted(() => {
     const graphicsError: { handler?: (message?: string) => void } = {};
     const zoomChange: { handler?: (changed?: boolean) => void } = {};
     const viewportChange: { handler?: () => void } = {};
-    const stage = { setWindowsFullscreenViewport: vi.fn(), setWindowsStatusProvider: vi.fn(), setMinimapProvider: vi.fn(), isGameRectVisible: vi.fn(() => true), ensureGameRectVisible: vi.fn(), redraw: vi.fn(), panGameBy: vi.fn(), getGameDisplay: vi.fn(() => display), getGuiDisplay: vi.fn(() => display), resetFade: vi.fn(), clearInputBindings: vi.fn(), dispose: vi.fn(), zoomGame: vi.fn(), resetZoom: vi.fn(), onZoomChange: { on: vi.fn((handler: (changed?: boolean) => void) => { zoomChange.handler = handler; }), off: vi.fn() }, onGameViewportChange: { on: vi.fn((handler: () => void) => { viewportChange.handler = handler; }), off: vi.fn() }, setExampleHint: vi.fn(), setGraphicsMode: vi.fn(), setComparisonCanvases: vi.fn(), onGraphicsError: { on: vi.fn((handler: (message?: string) => void) => { graphicsError.handler = handler; }), off: vi.fn() } };
+    const stage = { setWindowsFullscreenViewport: vi.fn(), setWindowsStatusProvider: vi.fn(), setMinimapProvider: vi.fn(), isGameRectVisible: vi.fn(() => true), ensureGameRectVisible: vi.fn(), redraw: vi.fn(), panGameBy: vi.fn(), getGameViewport: vi.fn((): { x: number; y: number; width: number; height: number; worldWidth: number; worldHeight: number } | null => ({ x: 200, y: 0, width: 400, height: 160, worldWidth: 1600, worldHeight: 160 })), getGameDisplay: vi.fn(() => display), getGuiDisplay: vi.fn(() => display), resetFade: vi.fn(), clearInputBindings: vi.fn(), dispose: vi.fn(), zoomGame: vi.fn(), resetZoom: vi.fn(), onZoomChange: { on: vi.fn((handler: (changed?: boolean) => void) => { zoomChange.handler = handler; }), off: vi.fn() }, onGameViewportChange: { on: vi.fn((handler: () => void) => { viewportChange.handler = handler; }), off: vi.fn() }, setExampleHint: vi.fn(), setGraphicsMode: vi.fn(), setComparisonCanvases: vi.fn(), onGraphicsError: { on: vi.fn((handler: (message?: string) => void) => { graphicsError.handler = handler; }), off: vi.fn() } };
     const skills = { getSkill: vi.fn((_type: number) => 10), getSelectedSkill: vi.fn(() => 1) };
     const endEvent: { handler?: (result: { state: number; survivorPercentage: number }) => void } = {};
     const soundEvent: { handler?: (effect: number) => void } = {};
@@ -74,7 +74,10 @@ vi.mock('vue-router', () => ({
     useRouter: () => ({ replace: mock.replace }),
 }));
 vi.mock('@/game/view/stage', () => ({ Stage: vi.fn(function () { return mock.stage; }) }));
-vi.mock('@/game/view/keyboard-targeting', () => ({ KeyboardTargeting: vi.fn(function () { return { reset: vi.fn(), dispose: vi.fn() }; }) }));
+vi.mock('@/game/view/keyboard-targeting', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/game/view/keyboard-targeting')>();
+    return { ...actual, KeyboardTargeting: vi.fn(function () { return { reset: vi.fn(), dispose: vi.fn() }; }) };
+});
 vi.mock('@/game/solutions/hint-compatibility', () => ({ verifyHintData: mock.verifyHints, verifyWindowsHintData: mock.verifyWindowsHints }));
 vi.mock('@/game/solutions/example-first-move', () => ({ getExampleFirstMove: mock.exampleMove }));
 vi.mock('@/game/resources/sound/sound-effects-player', () => ({ SoundEffectsPlayer: vi.fn(function () { return mock.effects; }) }));
@@ -134,6 +137,7 @@ describe('game view lifecycle', () => {
         vi.clearAllMocks();
         mock.stage.setWindowsFullscreenViewport.mockReset();
         mock.stage.isGameRectVisible.mockReset().mockReturnValue(true);
+        mock.stage.getGameViewport.mockReset().mockReturnValue({ x: 200, y: 0, width: 400, height: 160, worldWidth: 1600, worldHeight: 160 });
         localStorage.clear();
         mock.timer.running = false;
         mock.timer.speedFactor = 1;
@@ -1097,6 +1101,110 @@ describe('game view lifecycle', () => {
         expect(main!.contains(screen)).toBe(true);
         expect(toolbar?.getAttribute('role')).toBe('group');
         expect(toolbar?.getAttribute('aria-label')).toBe('Level controls');
+        wrapper.unmount();
+    });
+
+    it('renders toolbar pan buttons across preview, playing, paused, and finished states and disables them at level edges', async () => {
+        const viewport = { x: 0, y: 0, width: 400, height: 160, worldWidth: 1600, worldHeight: 160 };
+        mock.stage.getGameViewport.mockImplementation(() => ({ ...viewport }));
+        mock.stage.panGameBy.mockImplementation((dx: number) => {
+            viewport.x = Math.max(0, Math.min(viewport.worldWidth - viewport.width, viewport.x + dx));
+            mock.viewportChange.handler?.();
+        });
+        const wrapper = mountView();
+        await flushPromises();
+
+        const toolbar = () => wrapper.container.querySelector<HTMLElement>('.game-toolbar')!;
+        const leftBtn = () => button(toolbar(), 'Move view left');
+        const rightBtn = () => button(toolbar(), 'Move view right');
+        const liveRegion = () => wrapper.container.querySelector<HTMLElement>('p[role="status"][aria-live="polite"]')!;
+
+        // Preview state: starts at left edge (x = 0)
+        expect(leftBtn().disabled).toBe(true);
+        expect(rightBtn().disabled).toBe(false);
+
+        rightBtn().click();
+        await nextTick();
+        expect(mock.stage.panGameBy).toHaveBeenLastCalledWith(200);
+        expect(leftBtn().disabled).toBe(false);
+        expect(rightBtn().disabled).toBe(false);
+        expect(liveRegion().textContent).toContain('Moved view right');
+
+        // Move to right edge via viewport change
+        viewport.x = 1200;
+        mock.viewportChange.handler?.();
+        await nextTick();
+        expect(leftBtn().disabled).toBe(false);
+        expect(rightBtn().disabled).toBe(true);
+
+        // Playing state
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+        expect(leftBtn().disabled).toBe(false);
+        expect(rightBtn().disabled).toBe(true);
+
+        // Paused state
+        button(wrapper.container, 'Pause').click();
+        await nextTick();
+        expect(leftBtn().disabled).toBe(false);
+        expect(rightBtn().disabled).toBe(true);
+
+        // Finished state
+        mock.endEvent.handler?.({ state: GameStateTypes.SUCCEEDED, survivorPercentage: 100 });
+        await nextTick();
+        expect(leftBtn().disabled).toBe(false);
+        expect(rightBtn().disabled).toBe(true);
+
+        // Narrow level fitting completely in viewport disables both buttons
+        viewport.x = 0;
+        viewport.worldWidth = 400;
+        mock.viewportChange.handler?.();
+        await nextTick();
+        expect(leftBtn().disabled).toBe(true);
+        expect(rightBtn().disabled).toBe(true);
+
+        wrapper.unmount();
+    });
+
+    it('keeps toolbar pan buttons in Windows preview and both pause menu and toolbar when paused', async () => {
+        localStorage.setItem('lemmings.game-mode.v1', 'windows');
+        mock.prepareWindowsLevelPreview.mockResolvedValue({});
+        mock.prepareWindowsPanel.mockResolvedValue({ panel: Array(13).fill({}), nativePanel: Array(13).fill({}), skillIcons: [] });
+        const wrapper = mountView();
+        await flushPromises();
+
+        const toolbar = wrapper.container.querySelector<HTMLElement>('.game-toolbar')!;
+        expect(toolbar.classList.contains('windows-hidden-controls')).toBe(false);
+        expect(button(toolbar, 'Move view left').disabled).toBe(false);
+        expect(button(toolbar, 'Move view right').disabled).toBe(false);
+
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+        button(wrapper.container, 'Pause game').click();
+        await nextTick();
+
+        const pauseMenu = wrapper.container.querySelector<HTMLElement>('#pause-menu')!;
+        expect(button(pauseMenu, 'Move view left').disabled).toBe(false);
+        expect(button(pauseMenu, 'Move view right').disabled).toBe(false);
+        expect(button(toolbar, 'Move view left').disabled).toBe(false);
+        expect(button(toolbar, 'Move view right').disabled).toBe(false);
+        wrapper.unmount();
+    });
+
+    it('documents button and keyboard panning in canvas label, keyboard instructions, and hint text', async () => {
+        const wrapper = mountView();
+        await flushPromises();
+        const canvas = wrapper.container.querySelector<HTMLCanvasElement>('canvas')!;
+        const instructions = wrapper.container.querySelector<HTMLElement>('#keyboard-instructions')!;
+        const hint = wrapper.container.querySelector<HTMLElement>('.hint')!;
+
+        expect(canvas.getAttribute('aria-label')).toContain('Move view buttons');
+        expect(canvas.getAttribute('aria-label')).toContain('keyboard arrows');
+        expect(instructions.textContent).toContain('Shift with arrow keys');
+        expect(instructions.textContent).toContain('Move view left and Move view right');
+        expect(instructions.textContent).not.toContain('In Windows mode, use the pause-menu buttons');
+        expect(hint.textContent).toContain('Move view left/right');
+        expect(hint.textContent).toContain('Shift with the arrow keys');
         wrapper.unmount();
     });
 });

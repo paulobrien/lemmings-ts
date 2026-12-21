@@ -33,7 +33,7 @@ test('digger speaker audio starts and is closed by pause and mute', async ({ pag
   await expect(page.locator('.time')).toHaveText('4-54', { timeout: 15_000 })
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
 
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const target = await canvas.evaluate(element => {
     const canvas = element as HTMLCanvasElement
     const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data

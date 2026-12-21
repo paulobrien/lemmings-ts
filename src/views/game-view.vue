@@ -24,7 +24,7 @@
     <div v-if="error" class="notice error" role="alert">{{ error }}</div>
     <p v-else-if="loading" class="notice" role="status">Getting the level ready…</p>
     <p v-else-if="resultMessage" class="notice" role="status">{{ resultMessage }}</p>
-    <p v-else class="hint">Tap a skill, then tap a lemming. Drag the level to look around.</p>
+    <p v-else class="hint">Tap a skill, then tap a lemming. To pan, drag, use Move view left/right or hold Shift with the arrow keys.</p>
     <p v-if="saveWarning" class="notice error" role="status">{{ saveWarning }}</p>
     <p v-if="graphicsError" class="notice error" role="status">{{ graphicsError }}</p>
     <p v-else-if="graphicsNotice" class="notice" role="status">{{ graphicsNotice }}</p>
@@ -32,12 +32,12 @@
     <p v-if="nativeWindowsPanel && playing && !paused && nukeArmed" class="native-nuke-notice" role="status" aria-live="assertive">Nuke armed. Press Nuke again to confirm.</p>
 
     <div class="canvas-frame">
-      <canvas ref="gameCanvas" :class="{ 'windows-panel': nativeWindowsPanel }" width="800" height="480" tabindex="0" aria-label="Lemmings level. Drag to move the view." aria-describedby="game-objective keyboard-instructions" @pointerdown.capture="beginCanvasGesture" @pointerup.capture="finishCanvasGesture" @pointercancel.capture="cancelCanvasGesture" @lostpointercapture="loseCanvasCapture" @click.capture="finishCanvasGestureFromClick">
+      <canvas ref="gameCanvas" :class="{ 'windows-panel': nativeWindowsPanel }" width="800" height="480" tabindex="0" aria-label="Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view." aria-describedby="game-objective keyboard-instructions" @pointerdown.capture="beginCanvasGesture" @pointerup.capture="finishCanvasGesture" @pointercancel.capture="cancelCanvasGesture" @lostpointercapture="loseCanvasCapture" @click.capture="finishCanvasGestureFromClick">
         Your browser does not support the game canvas.
       </canvas>
     </div>
     <p id="game-objective" class="visually-hidden" v-if="level && !loading && !error">Saved {{ savedCount }}. Save at least {{ level.needCount }} of {{ level.releaseCount }} lemmings.</p>
-    <p id="keyboard-instructions" class="visually-hidden">Use left and right arrows to choose a lemming, Enter to assign the selected skill, and Space to pause. In Windows mode, use the pause-menu buttons to move the level view.</p>
+    <p id="keyboard-instructions" class="visually-hidden">Before starting, use left and right arrows, Home, or End to move the level view. During play, use left and right arrows to choose a lemming, Enter to assign the selected skill, Shift with arrow keys to move the level view, and Space to pause. You can also use the Move view left and Move view right toolbar buttons.</p>
     <p class="visually-hidden" role="status" aria-live="polite">{{ keyboardMessage }}</p>
 
     <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause game</button>
@@ -54,8 +54,8 @@
         <button type="button" :aria-pressed="fullscreenActive" @click="toggleFullscreen">{{ fullscreenActive ? 'Exit fullscreen' : 'Fullscreen' }}</button>
       </div>
       <div v-if="nativeWindowsPanel" class="pause-actions" role="group" aria-label="Move the level view">
-        <button type="button" @click="panLevel(-1)">Move view left</button>
-        <button type="button" @click="panLevel(1)">Move view right</button>
+        <button type="button" :disabled="!canPanLeft" @click="panLevel(-1)">Move view left</button>
+        <button type="button" :disabled="!canPanRight" @click="panLevel(1)">Move view right</button>
       </div>
       <div v-if="gameMode === 'windows'" class="pause-actions">
         <button type="button" :aria-pressed="windowsIconAnimationsEnabled" @click="toggleWindowsIconAnimations">Button animations {{ windowsIconAnimationsEnabled ? 'on' : 'off' }}</button>
@@ -67,6 +67,8 @@
       <button v-if="finished && levelSucceeded && nextLevelAvailable" class="primary" type="button" @click="changeLevel(1)">Next level</button>
       <button v-if="finished" :class="{ primary: !levelSucceeded }" type="button" @click="loadLevel">Try again</button>
       <button v-if="playing && !paused" type="button" :disabled="loading || !level" @click="loadLevel">Restart</button>
+      <button type="button" :disabled="!canPanLeft" @click="panLevel(-1)">Move view left</button>
+      <button type="button" :disabled="!canPanRight" @click="panLevel(1)">Move view right</button>
       <button class="zoom-button" type="button" aria-label="Zoom out" @click="zoom(-1)">−</button>
       <button class="zoom-button" type="button" aria-label="Zoom in" @click="zoom(1)">+</button>
       <button type="button" :disabled="!zoomChanged" @click="resetZoom">Reset zoom</button>

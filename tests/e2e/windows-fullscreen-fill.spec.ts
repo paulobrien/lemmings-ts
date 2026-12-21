@@ -16,7 +16,7 @@ for (const expanded of [false, true]) {
     await expect(screen).toHaveClass(/is-fullscreen/)
     await page.getByRole('button', { name: 'Start level' }).click()
     await expect(screen).toHaveClass(/native-windows-playing/)
-    const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+    const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
     const geometry = () => canvas.evaluate((element: HTMLCanvasElement) => {
       const b = element.getBoundingClientRect(), s = element.closest('.game-screen')!.getBoundingClientRect()
       return { top: b.top - s.top, bottom: s.bottom - b.bottom, left: b.left - s.left, right: s.right - b.right,

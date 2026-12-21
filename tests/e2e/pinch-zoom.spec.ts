@@ -21,7 +21,7 @@ for (const edition of ['dos', 'windows'] as const) {
     await expect(page.getByLabel('Game mode')).toHaveValue(edition)
     await page.getByRole('link', { name: 'Play Lemmings' }).tap()
     await page.getByRole('button', { name: 'Start level' }).tap()
-    const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+    const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
     const game = page.locator('.game-screen')
     const pause = page.getByRole('region', { name: 'Paused' })
     const reset = page.getByRole('button', { name: 'Reset zoom' })

@@ -66,6 +66,6 @@ test('a failed Windows replacement preserves the installed files and remains pla
   await expect(page.getByRole('button', { name: 'Start level' })).toBeEnabled()
   await page.getByRole('button', { name: 'Start level' }).click()
   await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-  await pressGamePanel(page.getByLabel('Lemmings level. Drag to move the view.'), testInfo.project.name.startsWith('android-'), 10, 'windows')
+  await pressGamePanel(page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.'), testInfo.project.name.startsWith('android-'), 10, 'windows')
   await expect(page.getByRole('region', { name: 'Paused' })).toBeVisible()
 })

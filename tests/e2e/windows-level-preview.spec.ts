@@ -8,7 +8,7 @@ test('shows the player-owned Windows objects and status before starting', async 
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   const start = page.getByRole('button', { name: 'Start level' })
   await expect(start).toBeEnabled()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   await expect(canvas).toHaveAttribute('width', '960')
   await expect(canvas).toHaveAttribute('height', '440')
   const preview = await canvas.evaluate((element: HTMLCanvasElement) => {
