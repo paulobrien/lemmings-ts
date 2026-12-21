@@ -270,15 +270,19 @@ export default defineComponent({
             music?.suspend();
         }
 
-        function updateStats() {
+        function updateStats(force = false) {
             if (!game) return;
+            const victory = game.getVictoryCondition();
+            savedCount.value = victory.getSurvivorsCount();
+            if (!force && nativeWindowsPanel.value && playing.value && !paused.value) return;
             const skills = game.getGameSkills();
-            const counts: Record<number, number> = {};
-            for (const skill of skillButtons) counts[skill.type] = skills.getSkill(skill.type);
-            skillCounts.value = counts;
+            const counts = skillCounts.value;
+            for (const skill of skillButtons) {
+                const count = skills.getSkill(skill.type);
+                if (counts[skill.type] !== count) counts[skill.type] = count;
+            }
             selectedSkill.value = skills.getSelectedSkill();
-            releaseRate.value = game.getVictoryCondition().getCurrentReleaseRate();
-            savedCount.value = game.getVictoryCondition().getSurvivorsCount();
+            releaseRate.value = victory.getCurrentReleaseRate();
             gameTime.value = game.getGameTimer().getGameLeftTimeString();
         }
 
@@ -396,6 +400,7 @@ export default defineComponent({
                 if (!finished.value) {
                     game.getGameTimer().continue();
                     paused.value = false;
+                    updateStats(true);
                 }
                 return;
             }
@@ -455,7 +460,7 @@ export default defineComponent({
                         case 'miss': assignmentMessage.value = 'No lemming found there. Tap closer to a lemming.'; break;
                         case 'unavailable': assignmentMessage.value = 'No uses of this skill remain. Choose another skill.'; break;
                         case 'rejected': assignmentMessage.value = 'That lemming cannot use this skill right now.'; break;
-                        case 'assigned': assignmentMessage.value = ''; updateStats(); break;
+                        case 'assigned': assignmentMessage.value = ''; updateStats(true); break;
                     }
                 });
                 const activeResources = resources;
@@ -494,6 +499,7 @@ export default defineComponent({
                         const wasPaused = paused.value;
                         paused.value = !game.getGameTimer().isRunning();
                         if (paused.value !== wasPaused) {
+                            updateStats(true);
                             if (paused.value) {
                                 suspendMusic(); stopEffects();
                                 void nextTick(focusPauseMenu);
@@ -502,7 +508,7 @@ export default defineComponent({
                     }
                 });
                 game.getGameTimer().speedFactor = speed.value;
-                game.getGameTimer().onGameTick.on(updateStats);
+                game.getGameTimer().onGameTick.on(() => updateStats());
                 game.onGameEnd.on(result => {
                     if (!result || !game) return;
                     game.getGameTimer().suspend();
@@ -514,6 +520,7 @@ export default defineComponent({
                     playing.value = false;
                     paused.value = false;
                     finished.value = true;
+                    updateStats(true);
                     cancelNuke();
                     levelSucceeded.value = result.state === GameStateTypes.SUCCEEDED;
                     resultMessage.value = result.state === GameStateTypes.SUCCEEDED
@@ -529,7 +536,7 @@ export default defineComponent({
                 // Loading can finish after the player switches tabs or locks
                 // the phone. Apply the same pause policy as a running game.
                 onVisibilityChange();
-                updateStats();
+                updateStats(true);
                 if (nativeWindowsPanel.value) {
                     void nextTick(() => { if (playing.value && !paused.value) gameCanvas.value?.focus(); });
                 }
@@ -545,6 +552,7 @@ export default defineComponent({
             if (!game || finished.value) return;
             game.getGameTimer().toggle();
             paused.value = !game.getGameTimer().isRunning();
+            updateStats(true);
             if (paused.value) { suspendMusic(); stopEffects(); }
             else resumeMusic();
         }
@@ -583,13 +591,13 @@ export default defineComponent({
         function selectSkill(type: SkillTypes) {
             if (!game || finished.value) return;
             game.queueCommand(new CommandSelectSkill(type));
-            updateStats();
+            updateStats(true);
         }
 
         function changeReleaseRate(delta: number) {
             if (!game || finished.value) return;
             game.queueCommand(delta > 0 ? new CommandReleaseRateIncrease(delta) : new CommandReleaseRateDecrease(-delta));
-            updateStats();
+            updateStats(true);
         }
 
         function cancelNuke() {
@@ -724,6 +732,7 @@ export default defineComponent({
                 if (game && game.getGameTimer().isRunning()) {
                     game.getGameTimer().suspend();
                     paused.value = true;
+                    updateStats(true);
                 }
             } else if (!playing.value && musicEnabled.value) {
                 // The music toggle also previews the soundtrack before play.
