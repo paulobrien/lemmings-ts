@@ -106,96 +106,78 @@ async function importFiles(files: FileList | readonly File[], onlyIfEmpty: boole
     .map(async (file) => ({ name: file.name.toUpperCase(), data: await file.arrayBuffer() })));
   validateDosFiles(buffers);
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE_NAME);
-    let imported = !onlyIfEmpty;
-    const write = () => {
-      // Replacing the DOS set must not remove separately imported voice files.
-      for (const name of REQUIRED_LEMMINGS_FILES) store.delete(name);
-      store.delete(AUTO_IMPORT_DISABLED);
-      for (const file of buffers) store.put(file.data, file.name);
-      imported = true;
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE_NAME);
+  let imported = !onlyIfEmpty;
+  const write = () => {
+    // Replacing the DOS set must not remove separately imported voice files.
+    for (const name of REQUIRED_LEMMINGS_FILES) store.delete(name);
+    store.delete(AUTO_IMPORT_DISABLED);
+    for (const file of buffers) store.put(file.data, file.name);
+    imported = true;
+  };
+  if (onlyIfEmpty) {
+    // Check DOS keys in the same transaction. Separately imported Windows
+    // files must neither block this import nor be overwritten by it.
+    const keys = store.getAllKeys();
+    keys.onsuccess = () => {
+      const saved = new Set(keys.result);
+      if (!saved.has(AUTO_IMPORT_DISABLED) && !REQUIRED_LEMMINGS_FILES.some(name => saved.has(name))) write();
     };
-    if (onlyIfEmpty) {
-      // Check DOS keys in the same transaction. Separately imported Windows
-      // files must neither block this import nor be overwritten by it.
-      const keys = store.getAllKeys();
-      keys.onsuccess = () => {
-        const saved = new Set(keys.result);
-        if (!saved.has(AUTO_IMPORT_DISABLED) && !REQUIRED_LEMMINGS_FILES.some(name => saved.has(name))) write();
-      };
-    } else write();
-    await done;
-    return imported;
-  } finally {
-    database.close();
-  }
+  } else write();
+  await done;
+  return imported;
 }
 
 /** Whether an automatic import may begin; the final write checks again atomically. */
 export async function canAutoImportLemmingsFiles(): Promise<boolean> {
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).getAllKeys();
-    return await new Promise<boolean>((resolve, reject) => {
-      request.onsuccess = () => {
-        const keys = new Set(request.result);
-        resolve(!keys.has(AUTO_IMPORT_DISABLED) && !REQUIRED_LEMMINGS_FILES.some(name => keys.has(name)));
-      };
-      request.onerror = () => reject(new Error('Could not check local game files.'));
-    });
-  } finally { database.close(); }
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const request = transaction.objectStore(STORE_NAME).getAllKeys();
+  return await new Promise<boolean>((resolve, reject) => {
+    request.onsuccess = () => {
+      const keys = new Set(request.result);
+      resolve(!keys.has(AUTO_IMPORT_DISABLED) && !REQUIRED_LEMMINGS_FILES.some(name => keys.has(name)));
+    };
+    request.onerror = () => reject(new Error('Could not check local game files.'));
+  });
 }
 
 /** Whether a complete set of game files is stored on this device. */
 export async function hasLemmingsFiles(): Promise<boolean> {
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).getAllKeys();
-    return await new Promise<boolean>((resolve, reject) => {
-      request.onsuccess = () => {
-        const keys = new Set(request.result);
-        resolve(REQUIRED_LEMMINGS_FILES.every((name) => keys.has(name)));
-      };
-      request.onerror = () => reject(new Error('Could not check local game files.'));
-    });
-  } finally {
-    database.close();
-  }
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const request = transaction.objectStore(STORE_NAME).getAllKeys();
+  return await new Promise<boolean>((resolve, reject) => {
+    request.onsuccess = () => {
+      const keys = new Set(request.result);
+      resolve(REQUIRED_LEMMINGS_FILES.every((name) => keys.has(name)));
+    };
+    request.onerror = () => reject(new Error('Could not check local game files.'));
+  });
 }
 
 /** Remove the imported game data from this device. */
 export async function clearLemmingsFiles(): Promise<void> {
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE_NAME);
-    for (const name of REQUIRED_LEMMINGS_FILES) store.delete(name);
-    store.put(true, AUTO_IMPORT_DISABLED);
-    await done;
-  } finally {
-    database.close();
-  }
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE_NAME);
+  for (const name of REQUIRED_LEMMINGS_FILES) store.delete(name);
+  store.put(true, AUTO_IMPORT_DISABLED);
+  await done;
 }
 
 /** Read a locally imported file, independent of the original filename casing. */
 export async function getLemmingsFile(filename: string): Promise<ArrayBuffer | undefined> {
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).get(filename.toUpperCase());
-    return await new Promise<ArrayBuffer | undefined>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined);
-      request.onerror = () => reject(new Error(`Could not read ${filename} from local game storage.`));
-    });
-  } finally {
-    database.close();
-  }
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const request = transaction.objectStore(STORE_NAME).get(filename.toUpperCase());
+  return await new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined);
+    request.onerror = () => reject(new Error(`Could not read ${filename} from local game storage.`));
+  });
 }
 
 /** Import the optional three Windows speech samples without replacing DOS data. */
@@ -272,34 +254,30 @@ export async function prepareWindowsAudio(files: FileList | readonly File[]): Pr
 async function importVoiceFiles(files: FileList | readonly File[], onlyIfMissing: boolean): Promise<boolean> {
   const buffers = await prepareWindowsAudio(files);
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE_NAME);
-    let imported = false;
-    const keys = store.getAllKeys();
-    keys.onsuccess = () => {
-      const saved = new Set(keys.result);
-      if (onlyIfMissing && (saved.has(VOICE_AUTO_IMPORT_DISABLED) || WINDOWS_AUDIO_FILES.some(name => saved.has(name)))) return;
-      store.delete(VOICE_AUTO_IMPORT_DISABLED);
-      for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
-      for (const file of buffers) store.put(file.data, file.name);
-      imported = true;
-    };
-    await done;
-    return imported;
-  } finally { database.close(); }
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE_NAME);
+  let imported = false;
+  const keys = store.getAllKeys();
+  keys.onsuccess = () => {
+    const saved = new Set(keys.result);
+    if (onlyIfMissing && (saved.has(VOICE_AUTO_IMPORT_DISABLED) || WINDOWS_AUDIO_FILES.some(name => saved.has(name)))) return;
+    store.delete(VOICE_AUTO_IMPORT_DISABLED);
+    for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
+    for (const file of buffers) store.put(file.data, file.name);
+    imported = true;
+  };
+  await done;
+  return imported;
 }
 
 async function voiceKeys(): Promise<Set<IDBValidKey>> {
   const database = await openDatabase();
-  try {
-    const request = database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
-    return await new Promise((resolve, reject) => {
-      request.onsuccess = () => resolve(new Set(request.result));
-      request.onerror = () => reject(new Error('Could not check local voice files.'));
-    });
-  } finally { database.close(); }
+  const request = database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
+  return await new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(new Set(request.result));
+    request.onerror = () => reject(new Error('Could not check local voice files.'));
+  });
 }
 
 export async function hasWindowsVoiceFiles(): Promise<boolean> {
@@ -322,14 +300,12 @@ export async function canAutoImportWindowsVoiceFiles(): Promise<boolean> {
 
 export async function clearWindowsVoiceFiles(): Promise<void> {
   const database = await openDatabase();
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE_NAME);
-    for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
-    store.put(true, VOICE_AUTO_IMPORT_DISABLED);
-    await done;
-  } finally { database.close(); }
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE_NAME);
+  for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
+  store.put(true, VOICE_AUTO_IMPORT_DISABLED);
+  await done;
 }
 
 export async function getWindowsVoiceFile(filename: WindowsVoiceFile): Promise<ArrayBuffer | undefined> {

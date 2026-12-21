@@ -86,7 +86,7 @@ test('imports the local DOS files, plays, and reloads offline', async ({ page, c
   await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
   const resetZoom = page.getByRole('button', { name: 'Reset zoom' })
   await expect(resetZoom).toBeDisabled()
-  const canvas = page.locator('canvas[aria-label="Lemmings level. Drag to move the view."]')
+  const canvas = page.locator('canvas[aria-label="Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view."]')
   await canvas.hover({ position: { x: 20, y: 100 } })
   await page.mouse.wheel(0, -120)
   await expect(resetZoom).toBeEnabled()
@@ -144,7 +144,7 @@ test('completes the first level with a canvas interaction and keeps progress', a
   await expect(page.locator('.time')).toHaveText('4-54', { timeout: 15_000 })
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
 
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const target = await canvas.evaluate(element => {
     const canvas = element as HTMLCanvasElement
     const context = canvas.getContext('2d')

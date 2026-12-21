@@ -1,5 +1,5 @@
 import { Frame } from './frame';
-import { getWindowsGraphicsFile } from './file/windows-graphics-store';
+import { getWindowsGraphicsFiles } from './file/windows-graphics-store';
 import { WINDOWS_UI_GRAPHICS_FILES } from './file/windows-graphics-names';
 import { decodeWindowsPalette, decodeWindowsSprites } from './windows-graphics';
 
@@ -18,9 +18,8 @@ export interface WindowsPanelArtwork {
 /** Decode owned Windows toolbar artwork. The game data never leaves the device. */
 export async function prepareWindowsPanel(): Promise<WindowsPanelArtwork | null> {
   try {
-    const [paletteBuffer, ...allAssets] = await Promise.all([
-      getWindowsGraphicsFile('FE.PAL'), ...WINDOWS_UI_GRAPHICS_FILES.map(name => getWindowsGraphicsFile(name)),
-      getWindowsGraphicsFile('ICO_FF.SPR'),
+    const [paletteBuffer, ...allAssets] = await getWindowsGraphicsFiles([
+      'FE.PAL', ...WINDOWS_UI_GRAPHICS_FILES, 'ICO_FF.SPR',
     ]);
     const assets = allAssets.slice(0, WINDOWS_UI_GRAPHICS_FILES.length);
     const fastForward = allAssets[WINDOWS_UI_GRAPHICS_FILES.length];

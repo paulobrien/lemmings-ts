@@ -66,46 +66,42 @@ export async function importWindowsFiles(input: FileList | readonly File[]): Pro
     catch { throw new Error('LEMMSMA.SPR does not contain compatible Windows gameplay masks.'); }
   }
   const database = await openGameDatabase();
+  const stores = [audio && ORIGINAL_STORE, graphics && WINDOWS_GRAPHICS_STORE, game && WINDOWS_GAME_STORE].filter((name): name is string => Boolean(name));
+  const transaction = database.transaction(stores, 'readwrite');
+  const done = transactionDone(transaction);
   try {
-    const stores = [audio && ORIGINAL_STORE, graphics && WINDOWS_GRAPHICS_STORE, game && WINDOWS_GAME_STORE].filter((name): name is string => Boolean(name));
-    const transaction = database.transaction(stores, 'readwrite');
-    const done = transactionDone(transaction);
-    try {
-      if (audio) {
-        const store = transaction.objectStore(ORIGINAL_STORE);
-        for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
-        store.delete(VOICE_AUTO_IMPORT_DISABLED);
-        for (const file of audio) store.put(file.data, file.name);
-      }
-      for (const [name, selection] of [[WINDOWS_GRAPHICS_STORE, graphics], [WINDOWS_GAME_STORE, game]] as const) {
-        if (!selection) continue;
-        const store = transaction.objectStore(name);
-        store.clear();
-        for (const file of selection) store.put(file.data, file.name);
-      }
-    } catch (error) {
-      try { transaction.abort(); } catch { /* It may already have aborted. */ }
-      await done.catch(() => undefined);
-      throw error;
+    if (audio) {
+      const store = transaction.objectStore(ORIGINAL_STORE);
+      for (const name of WINDOWS_AUDIO_FILES) store.delete(name);
+      store.delete(VOICE_AUTO_IMPORT_DISABLED);
+      for (const file of audio) store.put(file.data, file.name);
     }
-    await done;
-    return result;
-  } finally { database.close(); }
+    for (const [name, selection] of [[WINDOWS_GRAPHICS_STORE, graphics], [WINDOWS_GAME_STORE, game]] as const) {
+      if (!selection) continue;
+      const store = transaction.objectStore(name);
+      store.clear();
+      for (const file of selection) store.put(file.data, file.name);
+    }
+  } catch (error) {
+    try { transaction.abort(); } catch { /* It may already have aborted. */ }
+    await done.catch(() => undefined);
+    throw error;
+  }
+  await done;
+  return result;
 }
 
 /** Deliberate removal is atomic too and leaves DOS game data in place. */
 export async function clearWindowsFiles(): Promise<void> {
   const database = await openGameDatabase();
-  try {
-    const transaction = database.transaction([ORIGINAL_STORE, WINDOWS_GRAPHICS_STORE, WINDOWS_GAME_STORE], 'readwrite');
-    const done = transactionDone(transaction);
-    const audio = transaction.objectStore(ORIGINAL_STORE);
-    for (const name of WINDOWS_AUDIO_FILES) audio.delete(name);
-    audio.put(true, VOICE_AUTO_IMPORT_DISABLED);
-    const graphics = transaction.objectStore(WINDOWS_GRAPHICS_STORE); graphics.clear(); graphics.put(true, GRAPHICS_REMOVED);
-    const game = transaction.objectStore(WINDOWS_GAME_STORE); game.clear(); game.put(true, GAME_REMOVED);
-    await done;
-  } finally { database.close(); }
+  const transaction = database.transaction([ORIGINAL_STORE, WINDOWS_GRAPHICS_STORE, WINDOWS_GAME_STORE], 'readwrite');
+  const done = transactionDone(transaction);
+  const audio = transaction.objectStore(ORIGINAL_STORE);
+  for (const name of WINDOWS_AUDIO_FILES) audio.delete(name);
+  audio.put(true, VOICE_AUTO_IMPORT_DISABLED);
+  const graphics = transaction.objectStore(WINDOWS_GRAPHICS_STORE); graphics.clear(); graphics.put(true, GRAPHICS_REMOVED);
+  const game = transaction.objectStore(WINDOWS_GAME_STORE); game.clear(); game.put(true, GAME_REMOVED);
+  await done;
 }
 
 /**
@@ -116,19 +112,17 @@ export async function clearWindowsFiles(): Promise<void> {
  */
 export async function allowBundledWindowsOnReload(shouldAllow: () => boolean = () => true): Promise<void> {
   const database = await openGameDatabase();
+  if (!shouldAllow()) return;
+  const transaction = database.transaction([ORIGINAL_STORE, WINDOWS_GRAPHICS_STORE, WINDOWS_GAME_STORE], 'readwrite');
+  const done = transactionDone(transaction);
   try {
-    if (!shouldAllow()) return;
-    const transaction = database.transaction([ORIGINAL_STORE, WINDOWS_GRAPHICS_STORE, WINDOWS_GAME_STORE], 'readwrite');
-    const done = transactionDone(transaction);
-    try {
-      transaction.objectStore(ORIGINAL_STORE).delete(VOICE_AUTO_IMPORT_DISABLED);
-      transaction.objectStore(WINDOWS_GRAPHICS_STORE).delete(GRAPHICS_REMOVED);
-      transaction.objectStore(WINDOWS_GAME_STORE).delete(GAME_REMOVED);
-    } catch (error) {
-      try { transaction.abort(); } catch { /* It may already have aborted. */ }
-      await done.catch(() => undefined);
-      throw error;
-    }
-    await done;
-  } finally { database.close(); }
+    transaction.objectStore(ORIGINAL_STORE).delete(VOICE_AUTO_IMPORT_DISABLED);
+    transaction.objectStore(WINDOWS_GRAPHICS_STORE).delete(GRAPHICS_REMOVED);
+    transaction.objectStore(WINDOWS_GAME_STORE).delete(GAME_REMOVED);
+  } catch (error) {
+    try { transaction.abort(); } catch { /* It may already have aborted. */ }
+    await done.catch(() => undefined);
+    throw error;
+  }
+  await done;
 }

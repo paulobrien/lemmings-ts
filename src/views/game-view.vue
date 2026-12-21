@@ -1,5 +1,5 @@
 <template>
-  <main class="game-page" :class="{ 'windows-mode': gameMode === 'windows' }">
+  <div class="game-page" :class="{ 'windows-mode': gameMode === 'windows' }">
     <header class="game-header" :inert="fullscreenActive">
       <div class="level-heading">
         <p v-if="groupLevelCount && !loading && !error" class="level-context">{{ groupName }} <span>Level {{ levelIndex + 1 }} of {{ groupLevelCount }}</span><span>{{ groupLevelCount - levelIndex - 1 }} {{ groupLevelCount - levelIndex - 1 === 1 ? 'level' : 'levels' }} to go</span></p>
@@ -19,11 +19,12 @@
       </div>
     </header>
 
+    <main>
     <section ref="gameScreen" class="game-screen" :class="{ 'is-fullscreen': fullscreenActive, 'native-windows-playing': nativeWindowsPanel && playing && !paused }" aria-label="Game screen">
     <div v-if="error" class="notice error" role="alert">{{ error }}</div>
     <p v-else-if="loading" class="notice" role="status">Getting the level ready…</p>
     <p v-else-if="resultMessage" class="notice" role="status">{{ resultMessage }}</p>
-    <p v-else class="hint">Tap a skill, then tap a lemming. Drag the level to look around.</p>
+    <p v-else class="hint">Tap a skill, then tap a lemming. To pan, drag, use Move view left/right or hold Shift with the arrow keys.</p>
     <p v-if="saveWarning" class="notice error" role="status">{{ saveWarning }}</p>
     <p v-if="graphicsError" class="notice error" role="status">{{ graphicsError }}</p>
     <p v-else-if="graphicsNotice" class="notice" role="status">{{ graphicsNotice }}</p>
@@ -31,15 +32,15 @@
     <p v-if="nativeWindowsPanel && playing && !paused && nukeArmed" class="native-nuke-notice" role="status" aria-live="assertive">Nuke armed. Press Nuke again to confirm.</p>
 
     <div class="canvas-frame">
-      <canvas ref="gameCanvas" :class="{ 'windows-panel': nativeWindowsPanel }" width="800" height="480" tabindex="0" aria-label="Lemmings level. Drag to move the view." aria-describedby="game-objective keyboard-instructions" @pointerdown.capture="beginCanvasGesture" @pointerup.capture="finishCanvasGesture" @pointercancel.capture="cancelCanvasGesture" @lostpointercapture="loseCanvasCapture" @click.capture="finishCanvasGestureFromClick">
+      <canvas ref="gameCanvas" :class="{ 'windows-panel': nativeWindowsPanel }" width="800" height="480" tabindex="0" aria-label="Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view." aria-describedby="game-objective keyboard-instructions" @pointerdown.capture="beginCanvasGesture" @pointerup.capture="finishCanvasGesture" @pointercancel.capture="cancelCanvasGesture" @lostpointercapture="loseCanvasCapture" @click.capture="finishCanvasGestureFromClick">
         Your browser does not support the game canvas.
       </canvas>
     </div>
     <p id="game-objective" class="visually-hidden" v-if="level && !loading && !error">Saved {{ savedCount }}. Save at least {{ level.needCount }} of {{ level.releaseCount }} lemmings.</p>
-    <p id="keyboard-instructions" class="visually-hidden">Use left and right arrows to choose a lemming, Enter to assign the selected skill, and Space to pause. In Windows mode, use the pause-menu buttons to move the level view.</p>
+    <p id="keyboard-instructions" class="visually-hidden">Before starting, use left and right arrows, Home, or End to move the level view. During play, use left and right arrows to choose a lemming, Enter to assign the selected skill, Shift with arrow keys to move the level view, and Space to pause. You can also use the Move view left and Move view right toolbar buttons.</p>
     <p class="visually-hidden" role="status" aria-live="polite">{{ keyboardMessage }}</p>
 
-    <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" aria-controls="pause-menu" @click="openPauseMenu">Pause game</button>
+    <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause game</button>
     <div id="game-controls" class="game-controls" :class="{ 'controls-open': fullscreenControlsOpen }">
     <section v-if="playing && paused && !deferFullscreenControls" id="pause-menu" class="pause-menu" role="region" aria-labelledby="pause-menu-heading">
       <h2 id="pause-menu-heading" ref="pauseHeading" tabindex="-1">Paused</h2>
@@ -53,19 +54,21 @@
         <button type="button" :aria-pressed="fullscreenActive" @click="toggleFullscreen">{{ fullscreenActive ? 'Exit fullscreen' : 'Fullscreen' }}</button>
       </div>
       <div v-if="nativeWindowsPanel" class="pause-actions" role="group" aria-label="Move the level view">
-        <button type="button" @click="panLevel(-1)">Move view left</button>
-        <button type="button" @click="panLevel(1)">Move view right</button>
+        <button type="button" :disabled="!canPanLeft" @click="panLevel(-1)">Move view left</button>
+        <button type="button" :disabled="!canPanRight" @click="panLevel(1)">Move view right</button>
       </div>
       <div v-if="gameMode === 'windows'" class="pause-actions">
         <button type="button" :aria-pressed="windowsIconAnimationsEnabled" @click="toggleWindowsIconAnimations">Button animations {{ windowsIconAnimationsEnabled ? 'on' : 'off' }}</button>
       </div>
     </section>
-    <div class="game-toolbar" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Level controls">
+    <div class="game-toolbar" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" role="group" aria-label="Level controls">
       <button v-if="!playing && !finished" ref="startControl" class="primary" type="button" :disabled="!canPlay" @click="start">Start level</button>
-      <button v-else-if="playing && !paused" ref="pauseControl" class="primary" type="button" aria-controls="pause-menu" :aria-expanded="paused" @click="openPauseMenu">Pause</button>
+      <button v-else-if="playing && !paused" ref="pauseControl" class="primary" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause</button>
       <button v-if="finished && levelSucceeded && nextLevelAvailable" class="primary" type="button" @click="changeLevel(1)">Next level</button>
       <button v-if="finished" :class="{ primary: !levelSucceeded }" type="button" @click="loadLevel">Try again</button>
       <button v-if="playing && !paused" type="button" :disabled="loading || !level" @click="loadLevel">Restart</button>
+      <button type="button" :disabled="!canPanLeft" @click="panLevel(-1)">Move view left</button>
+      <button type="button" :disabled="!canPanRight" @click="panLevel(1)">Move view right</button>
       <button class="zoom-button" type="button" aria-label="Zoom out" @click="zoom(-1)">−</button>
       <button class="zoom-button" type="button" aria-label="Zoom in" @click="zoom(1)">+</button>
       <button type="button" :disabled="!zoomChanged" @click="resetZoom">Reset zoom</button>
@@ -115,13 +118,14 @@
     <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'unavailable'" class="hint">Hint compatibility could not be checked. You can still play this level.</p>
     </div>
     </section>
+    </main>
 
     <nav v-if="!playing" class="level-navigation" aria-label="Level navigation" :inert="fullscreenActive">
       <router-link class="pause-link level-selection" to="/">Level selection</router-link>
       <button type="button" :disabled="loading" @click="changeLevel(-1)">Previous level</button>
       <button type="button" :disabled="loading" @click="changeLevel(1)">Next level</button>
     </nav>
-  </main>
+  </div>
 </template>
 
 <script lang="ts" src="./game-view.ts"></script>
@@ -188,6 +192,8 @@ button:active:not(:disabled), .pause-link:active { border-color: var(--color-edg
 .game-controls { padding-top: .25rem; }
 /* Windows controls echo the original desktop edition while the canvas remains uncluttered. */
 .windows-mode .game-toolbar, .windows-mode .skill-section, .windows-mode .pause-menu {
+  --color-warning: var(--color-windows-warning);
+  --color-focus: var(--color-windows-focus);
   padding: .6rem; background: #c0c0c0; color: #202020; border: 2px solid;
   border-color: #eeeeee #555555 #555555 #eeeeee;
 }

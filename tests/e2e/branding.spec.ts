@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('uses the Lemmings TS name in the app and install manifest', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveTitle('Lemmings TS')
+  await expect(page).toHaveTitle('Level selection - Lemmings TS')
   await expect(page.locator('.brand')).toHaveText('LEMMINGS TS')
   await expect(page.locator('.art-topline')).toContainText('LEMMINGS TS')
   const manifest = await page.evaluate(async () => {

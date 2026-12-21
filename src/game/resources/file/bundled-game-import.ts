@@ -1,3 +1,4 @@
+import { downloadBundleFiles } from './bundled-windows-download';
 import { canAutoImportLemmingsFiles, importLemmingsFilesIfEmpty, REQUIRED_LEMMINGS_FILES } from './game-file-store';
 
 const MAX_MANIFEST_BYTES = 16 * 1024;
@@ -61,20 +62,11 @@ export async function importBundledLemmingsFiles(baseUrl = import.meta.env.BASE_
           manifest.files.some((name: unknown) => typeof name !== 'string' || !expected.includes(name))) {
         throw new Error('Invalid manifest');
       }
-      let remaining = MAX_FILES_BYTES;
-      const files: File[] = [];
       // Construct paths ourselves, never use arbitrary manifest URLs or paths.
-      for (const name of expected) {
-        const response = await fetch(new URL(name, directory), options);
-        const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        if (!response.ok || contentType === 'text/html' || contentType === 'application/json') throw new Error('Invalid file response');
-        const bytes = await readBounded(response, remaining);
-        remaining -= bytes.length;
-        files.push(new File([Uint8Array.from(bytes)], name));
-      }
+      const files = await downloadBundleFiles(expected, directory, options, MAX_FILES_BYTES, MAX_FILES_BYTES);
       return await importLemmingsFilesIfEmpty(files) ? 'imported' : 'existing';
     } catch {
       throw new Error('Bundled game files could not be validated or saved. Your existing files were not changed; please add your game files manually.');
     }
-  } finally { clearTimeout(timeout); }
+  } finally { clearTimeout(timeout); controller.abort(); }
 }

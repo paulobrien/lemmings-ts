@@ -386,6 +386,7 @@ export class Stage {
         this.stageCav.style.setProperty('--windows-fullscreen-ratio', String(WINDOWS_WIDTH / targetHeight));
         this.onZoomChange.trigger(this.isZoomChanged(image.viewPoint.scale));
         this.redraw();
+        this.onGameViewportChange.trigger();
     }
 
     /** Enable the Windows micro-map for a live game, or remove it on teardown. */
@@ -413,6 +414,7 @@ export class Stage {
             }
         }
         this.redraw();
+        if (wasWindows !== !!provider) this.onGameViewportChange.trigger();
     }
 
     /** Data for the original-style Windows status strip, updated on redraw. */
@@ -601,14 +603,16 @@ export class Stage {
     }
 
     /** The part of the level currently on screen, in level pixels. */
-    public getGameViewport(): { x: number; y: number; width: number; height: number } | null {
+    public getGameViewport(): { x: number; y: number; width: number; height: number; worldWidth: number; worldHeight: number } | null {
         const image = this.gameImgProps;
         if (!image.display) return null;
         const levelWidth = image.display.getWidth(), levelHeight = image.display.getHeight();
         if (!levelWidth || !levelHeight) return null;
         return { x: image.viewPoint.x, y: image.viewPoint.y,
             width: Math.min(levelWidth, image.width / image.viewPoint.scale),
-            height: Math.min(levelHeight, image.height / image.viewPoint.scale) };
+            height: Math.min(levelHeight, image.height / image.viewPoint.scale),
+            worldWidth: levelWidth,
+            worldHeight: levelHeight };
     }
 
     public revealGamePosition(x: number, y: number): void {
@@ -652,6 +656,7 @@ export class Stage {
         };
         image.viewPoint.x = adjust(x, width, image.viewPoint.x, viewportWidth, image.display.getWidth());
         image.viewPoint.y = adjust(y, height, image.viewPoint.y, viewportHeight, image.display.getHeight());
+        this.onGameViewportChange.trigger();
     }
 
     /** Remove listeners belonging to the previous game before attaching a new one. */
@@ -794,8 +799,7 @@ export class Stage {
     public setGameViewPointPosition(x: number, y: number): void {
         this.gameImgProps.viewPoint.x = x;
         this.gameImgProps.viewPoint.y = y;
-
-
+        if (this.gameImgProps.display) this.onGameViewportChange.trigger();
     }
 
     /** redraw everything */

@@ -6,7 +6,7 @@ import { SpriteTypes } from '../../src/game/resources/sprite-types';
 
 const mocks = vi.hoisted(() => ({ files: new Map<string, ArrayBuffer>() }));
 vi.mock('../../src/game/resources/file/windows-graphics-store', () => ({
-  getWindowsGraphicsFile: async (name: string) => mocks.files.get(name),
+  getWindowsGraphicsFiles: async (names: readonly string[]) => names.map(name => mocks.files.get(name)),
 }));
 
 // Independent synthetic SRLE frames: all 354 images are solid palette index 1.

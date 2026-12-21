@@ -54,7 +54,7 @@ test('animates the player’s actual Windows icon artwork and pauses it with the
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   // Sample the original fast-forward artwork inside its Windows button cell.
   const icon = () => canvas.evaluate((element: HTMLCanvasElement) => {
     const pixels = element.getContext('2d')!.getImageData(492, element.height - 100, 44, 66).data

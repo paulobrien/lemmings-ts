@@ -17,6 +17,8 @@
   --color-black: #000;
   --color-error: #ffd3b8;
   --color-warning: #f9e3b3;
+  --color-windows-focus: #10376c;
+  --color-windows-warning: #5c2b00;
   --color-overlay: rgba(24, 37, 28, .98);
   --color-clear: transparent;
   --font-body: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;

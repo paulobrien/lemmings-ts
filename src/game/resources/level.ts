@@ -10,7 +10,7 @@ import { ObjectImageInfo } from './lemmings/object-image-info';
 import { Rectangle as SteelRectangle } from './lemmings/rectangle';
 import { TriggerTypes } from './lemmings/trigger-types';
 import { Mask } from './mask';
-import { SolidLayer } from './solid-layer';
+import { SolidLayer, type TerrainDirtyRect } from './solid-layer';
 import { WindowsTerrainLayer } from './windows-terrain-layer';
 
 interface ProtectionRegion { x: number; y: number; width: number; height: number; flag: number }
@@ -233,6 +233,17 @@ export class Level {
     /** return the layer that defines if a pixel in the level is solid */
     public getGroundMaskLayer(): SolidLayer {
         return this.groundMask;
+    }
+
+    /** Monotonic terrain mutation counter from the solid mask. */
+    public getTerrainRevision(): number {
+        return this.groundMask.getTerrainRevision();
+    }
+
+    /** Consume the inclusive pixel bounds modified since the last refresh.
+     * Pending dirty bounds are owned exclusively by the DOS minimap consumer. */
+    public consumeTerrainDirtyBounds(): TerrainDirtyRect | null {
+        return this.groundMask.consumeDirtyBounds();
     }
 
     /** Attach optional presentation data without changing the physics mask. */

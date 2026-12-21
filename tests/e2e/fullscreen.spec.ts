@@ -1,6 +1,9 @@
 import { readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
+import { REQUIRED_LEMMINGS_FILES } from '../../src/game/resources/file/game-file-store'
+import { syntheticDosData } from '../helpers/synthetic-dos'
 import { gamePanelPosition, pauseFromGamePanel, pressGamePanel } from './fullscreen-helpers'
 
 test('uses the browser fullscreen API and tracks exit', async ({ page }) => {
@@ -25,7 +28,7 @@ test('fullscreen shows only the game while playing and opens controls on the pan
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
   const screen = page.locator('.game-screen')
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   await expect(screen.getByRole('button', { name: 'Start level' })).toBeVisible()
   await screen.getByRole('button', { name: 'Start level' }).click()
   // No floating pause/exit/controls buttons may obscure the active game.
@@ -67,7 +70,7 @@ test('fullscreen waits for panel gestures to finish and recovers from cancellati
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const screen = page.locator('.game-screen')
   const paused = screen.getByRole('region', { name: 'Paused' })
 
@@ -157,7 +160,7 @@ test('keeps pause and skill controls usable in expanded view in portrait and lan
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const screen = page.locator('.game-screen')
   for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(size)
@@ -179,4 +182,38 @@ test('keeps pause and skill controls usable in expanded view in portrait and lan
   await expect(page.locator('.hints li')).toHaveCount(2)
   await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click()
   await expect(screen).not.toHaveClass(/is-fullscreen/)
+})
+
+test('fullscreen playing state has valid pause button ARIA attributes and no axe aria-valid-attr-value violations', async ({ page }) => {
+  const syntheticFiles = REQUIRED_LEMMINGS_FILES.map(name => ({
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(syntheticDosData(name, 0)),
+  }))
+  await page.goto('/')
+  await page.locator('input[type=file]').first().setInputFiles(syntheticFiles)
+  await expect(page.getByRole('link', { name: 'Play Lemmings' })).toBeVisible()
+  await page.goto('/game/1?group=0&level=0')
+
+  const start = page.getByRole('button', { name: 'Start level' })
+  await expect(start).toBeEnabled()
+  await start.click()
+
+  const toolbarPause = page.getByRole('button', { name: 'Pause', exact: true })
+  await expect(toolbarPause).toHaveAttribute('aria-expanded', 'false')
+  await expect(toolbarPause).not.toHaveAttribute('aria-controls')
+
+  await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+  await expect(page.locator('.game-screen')).toHaveClass(/is-fullscreen/)
+
+  const fullscreenPause = page.locator('button.fullscreen-a11y-pause')
+  await expect(fullscreenPause).toHaveCount(1)
+  await expect(fullscreenPause).toHaveAttribute('aria-expanded', 'false')
+  await expect(fullscreenPause).not.toHaveAttribute('aria-controls')
+  await expect(page.locator('#pause-menu')).toHaveCount(0)
+
+  const axeResults = await new AxeBuilder({ page })
+    .withRules(['aria-valid-attr-value'])
+    .analyze()
+  expect(axeResults.violations).toEqual([])
 })

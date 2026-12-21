@@ -130,4 +130,59 @@ describe('optional local deployment files', () => {
       expect(await hasLemmingsFiles()).toBe(false);
     }
   });
+
+  it('downloads bundled DOS files concurrently with up to 6 requests in flight', async () => {
+    let active = 0;
+    let highest = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: URL) => {
+      if (url.pathname.endsWith('/manifest.json')) return manifest();
+      active++;
+      highest = Math.max(highest, active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return data();
+    }));
+    expect(await importBundledLemmingsFiles('/app/')).toBe('imported');
+    expect(highest).toBe(6);
+  });
+
+  it('rejects concurrent responses whose combined bytes exceed the total limit without saving', async () => {
+    const chunk = new Uint8Array(400 * 1024).fill(1); // 27 * 400 KiB > 8 MiB
+    vi.stubGlobal('fetch', vi.fn(async (url: URL) => {
+      if (url.pathname.endsWith('/manifest.json')) return manifest();
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(chunk);
+          controller.close();
+        },
+      }), { headers: { 'content-type': 'application/octet-stream' } });
+    }));
+    await expect(importBundledLemmingsFiles('/app/')).rejects.toThrow('could not be validated or saved');
+    expect(await hasLemmingsFiles()).toBe(false);
+  });
+
+  it('aborts in-flight sibling requests when a file fetch fails', async () => {
+    let abortedSiblings = 0;
+    let startedSiblings = 0;
+    let releaseFail: (() => void) | undefined;
+    const waitForSiblings = new Promise<void>(resolve => { releaseFail = resolve; });
+    vi.stubGlobal('fetch', vi.fn((url: URL, options?: RequestInit) => {
+      if (url.pathname.endsWith('/manifest.json')) return Promise.resolve(manifest());
+      if (url.pathname.endsWith(`/${names[0]}`)) {
+        return waitForSiblings.then(() => new Response(null, { status: 500 }));
+      }
+      startedSiblings++;
+      if (startedSiblings === 5) releaseFail?.();
+      return new Promise<Response>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          abortedSiblings++;
+          reject(new Error('aborted'));
+        }, { once: true });
+      });
+    }));
+    await expect(importBundledLemmingsFiles('/app/')).rejects.toThrow('could not be validated or saved');
+    expect(startedSiblings).toBe(5);
+    expect(abortedSiblings).toBe(5);
+    expect(await hasLemmingsFiles()).toBe(false);
+  });
 });

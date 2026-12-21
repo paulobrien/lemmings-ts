@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WINDOWS_AUDIO_FILES } from '../../src/game/resources/file/windows-voice-files';
 import { WINDOWS_GRAPHICS_ALL_FILES } from '../../src/game/resources/file/windows-graphics-names';
@@ -47,7 +47,7 @@ function context() {
 }
 it('publishes all three complete Windows bundles without a DOS directory', () => {
   const input = context(); const result: string[] = packageStandaloneWindows(input);
-  expect(result.map(dir => dir.split('/').pop())).toEqual(['local-windows-game', 'local-windows-audio', 'local-windows-graphics']);
+  expect(result.map(dir => basename(dir))).toEqual(['local-windows-game', 'local-windows-audio', 'local-windows-graphics']);
   expect(existsSync(join(input.buildDirectory, 'data', 'local-game'))).toBe(false);
   expect(JSON.parse(readFileSync(join(result[1], 'manifest.json'), 'utf8')).files).toHaveLength(WINDOWS_AUDIO_FILES.length);
   expect(readdirSync(input.buildDirectory)).toEqual(['data']);

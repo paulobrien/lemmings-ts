@@ -2,10 +2,71 @@ import type { Game } from '../game';
 import { Position2D } from '../utilities/position2d';
 import type { Stage } from './stage';
 
-/** Keyboard users can cycle live lemmings and assign the selected skill. */
+export interface GameViewportBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    worldWidth: number;
+    worldHeight: number;
+}
+
+export const HORIZONTAL_PAN_STEP = 200;
+export const VERTICAL_PAN_STEP = 80;
+export const VIEWPORT_EDGE_EPSILON = 0.5;
+const REPEAT_ANNOUNCE_INTERVAL_MS = 300;
+
+/** Format a concise screen-reader announcement after panning the level view. */
+export function describeViewportPan(
+    before: GameViewportBounds | null,
+    after: GameViewportBounds | null,
+    axis: 'horizontal' | 'vertical',
+    direction: -1 | 1,
+): { message: string; atEdge: boolean } {
+    if (!after) {
+        if (axis === 'horizontal') {
+            return { message: direction < 0 ? 'Moved view left.' : 'Moved view right.', atEdge: false };
+        }
+        return { message: direction < 0 ? 'Moved view up.' : 'Moved view down.', atEdge: false };
+    }
+    if (axis === 'horizontal') {
+        const maxX = Math.max(0, after.worldWidth - after.width);
+        if (maxX <= VIEWPORT_EDGE_EPSILON) {
+            return { message: 'Entire level width is already in view.', atEdge: true };
+        }
+        if (after.x <= VIEWPORT_EDGE_EPSILON) {
+            const wasAtEdge = !!before && before.x <= VIEWPORT_EDGE_EPSILON;
+            return { message: wasAtEdge ? 'At left edge of level.' : 'Moved to left edge of level.', atEdge: true };
+        }
+        if (after.x >= maxX - VIEWPORT_EDGE_EPSILON) {
+            const wasAtEdge = !!before && before.x >= maxX - VIEWPORT_EDGE_EPSILON;
+            return { message: wasAtEdge ? 'At right edge of level.' : 'Moved to right edge of level.', atEdge: true };
+        }
+        const percent = Math.round((after.x / maxX) * 100);
+        return { message: `Moved view ${direction < 0 ? 'left' : 'right'}, ${percent}% across level.`, atEdge: false };
+    }
+    const maxY = Math.max(0, after.worldHeight - after.height);
+    if (maxY <= VIEWPORT_EDGE_EPSILON) {
+        return { message: 'Full level height is already in view.', atEdge: true };
+    }
+    if (after.y <= VIEWPORT_EDGE_EPSILON) {
+        const wasAtEdge = !!before && before.y <= VIEWPORT_EDGE_EPSILON;
+        return { message: wasAtEdge ? 'At top edge of level.' : 'Moved to top edge of level.', atEdge: true };
+    }
+    if (after.y >= maxY - VIEWPORT_EDGE_EPSILON) {
+        const wasAtEdge = !!before && before.y >= maxY - VIEWPORT_EDGE_EPSILON;
+        return { message: wasAtEdge ? 'At bottom edge of level.' : 'Moved to bottom edge of level.', atEdge: true };
+    }
+    const percent = Math.round((after.y / maxY) * 100);
+    return { message: `Moved view ${direction < 0 ? 'up' : 'down'}, ${percent}% down level.`, atEdge: false };
+}
+
+/** Keyboard users can cycle live lemmings, assign skills, and pan the level view. */
 export class KeyboardTargeting {
     private selectedId: number | null = null;
     private selectedGame: Game | null = null;
+    private lastPanAnnouncement = '';
+    private lastPanAnnouncementTime = 0;
 
     constructor(
         private readonly canvas: HTMLCanvasElement,
@@ -27,6 +88,8 @@ export class KeyboardTargeting {
     public reset(): void {
         this.selectedId = null;
         this.selectedGame = null;
+        this.lastPanAnnouncement = '';
+        this.lastPanAnnouncementTime = 0;
         this.stage.redraw();
     }
 
@@ -37,16 +100,74 @@ export class KeyboardTargeting {
     }
 
     private onFocus = (): void => {
-        this.announce('Use left and right arrows to choose a lemming, then Enter to assign the selected skill.');
+        if (!this.getGame()) {
+            this.announce('Use left and right arrows, Home, or End to move the level view. Start the level to choose a lemming.');
+            return;
+        }
+        this.announce('Use left and right arrows to choose a lemming, Enter to assign the selected skill, and Shift with arrow keys to move the level view.');
     };
+
+    private announcePan(message: string, repeat: boolean, atEdge: boolean): void {
+        const now = Date.now();
+        if (repeat) {
+            if (message === this.lastPanAnnouncement) return;
+            if (!atEdge && now - this.lastPanAnnouncementTime < REPEAT_ANNOUNCE_INTERVAL_MS) return;
+        }
+        this.lastPanAnnouncement = message;
+        this.lastPanAnnouncementTime = now;
+        this.announce(message);
+    }
+
+    private panViewport(key: string, repeat: boolean): void {
+        const before = this.stage.getGameViewport?.() ?? null;
+        let axis: 'horizontal' | 'vertical' = 'horizontal';
+        let direction: -1 | 1 = 1;
+        if (key === 'ArrowLeft') {
+            direction = -1;
+            this.stage.panGameBy(-HORIZONTAL_PAN_STEP, 0);
+        } else if (key === 'ArrowRight') {
+            direction = 1;
+            this.stage.panGameBy(HORIZONTAL_PAN_STEP, 0);
+        } else if (key === 'Home') {
+            direction = -1;
+            if (before) this.stage.panGameBy(-before.x, 0);
+        } else if (key === 'End') {
+            direction = 1;
+            if (before) {
+                const maxX = Math.max(0, before.worldWidth - before.width);
+                this.stage.panGameBy(maxX - before.x, 0);
+            }
+        } else if (key === 'ArrowUp') {
+            axis = 'vertical';
+            direction = -1;
+            this.stage.panGameBy(0, -VERTICAL_PAN_STEP);
+        } else if (key === 'ArrowDown') {
+            axis = 'vertical';
+            direction = 1;
+            this.stage.panGameBy(0, VERTICAL_PAN_STEP);
+        }
+        const after = this.stage.getGameViewport?.() ?? null;
+        const { message, atEdge } = describeViewportPan(before, after, axis, direction);
+        this.announcePan(message, repeat, atEdge);
+    }
 
     private onKeyDown = (event: KeyboardEvent): void => {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.shiftKey) {
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            this.panViewport(event.key, event.repeat);
+            return;
+        }
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(event.key)) return;
         event.preventDefault();
         const game = this.getGame();
         if (!game) {
-            this.announce('Start the level to choose a lemming.');
+            if (event.key === 'Enter') {
+                this.announce('Start the level to choose a lemming.');
+                return;
+            }
+            this.panViewport(event.key, event.repeat);
             return;
         }
         if (game !== this.selectedGame) {

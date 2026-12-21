@@ -27,7 +27,7 @@ for (const mode of ['native', 'expanded'] as const) {
     const zoomIn = page.getByRole('button', { name: 'Zoom in' })
     const zoomOut = page.getByRole('button', { name: 'Zoom out' })
     const reset = page.getByRole('button', { name: 'Reset zoom' })
-    const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+    const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
 
     if (mode === 'expanded') {
       await page.getByRole('button', { name: 'Fullscreen', exact: true }).tap()
