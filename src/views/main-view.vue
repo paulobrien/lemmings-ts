@@ -104,7 +104,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
-import { announceStatus } from '@/live-announcer';
+import { announceStatus, clearAnnouncements, clearStatus } from '@/live-announcer';
 import { clearLemmingsFiles, hasLemmingsFiles, importLemmingsFiles, hasWindowsVoiceFiles, hasWindowsAudioFiles } from '@/game/resources/file/game-file-store';
 import { importBundledLemmingsFiles } from '@/game/resources/file/bundled-game-import';
 import { importBundledWindowsVoices } from '@/game/resources/file/bundled-voice-import';
@@ -188,7 +188,7 @@ watch([dosReady, graphicsReady, artworkRevision], async ([hasDos, hasWindows]) =
     // is incomplete, incompatible, or local storage becomes unavailable.
   }
 });
-onBeforeUnmount(() => { artworkRequest++; disposed = true; readinessGeneration++; voiceReadinessGeneration++; });
+onBeforeUnmount(() => { artworkRequest++; disposed = true; readinessGeneration++; voiceReadinessGeneration++; clearAnnouncements(); });
 const groups = ref<{ name: string; count: number }[]>([]);
 const selectedGroup = ref(0);
 const selectedLevel = ref(0);
@@ -207,8 +207,10 @@ function selectLastLevel() {
   }
 }
 function setNotice(target: Ref<string>, text: string) {
+  const previous = target.value;
   target.value = text;
   if (text) announceStatus(text);
+  else if (previous) clearStatus(previous);
 }
 
 watch(() => ready.value && gameMode.value === 'windows' && !windowsReady.value, missing => {

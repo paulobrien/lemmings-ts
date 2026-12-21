@@ -32,7 +32,7 @@ import { Stage } from '@/game/view/stage';
 import { KeyboardTargeting } from '@/game/view/keyboard-targeting';
 import { readWindowsIconAnimationsEnabled, saveWindowsIconAnimationsEnabled } from '@/game/view/windows-icon-preference';
 import { assignPlayerSkill } from '@/game/view/player-assignment';
-import { announceAlert, announceStatus, clearAlert } from '@/live-announcer';
+import { announceAlert, announceStatus, clearAlert, clearAnnouncements, clearStatus } from '@/live-announcer';
 import { useGameFullscreen } from './use-game-fullscreen';
 import './game-fullscreen.css';
 
@@ -174,6 +174,7 @@ export default defineComponent({
         });
         watch(loading, isLoading => {
             if (isLoading) announceStatus('Getting the level ready…');
+            else clearStatus('Getting the level ready…');
         }, { immediate: true });
         watch(resultMessage, value => {
             if (value) announceStatus(value);
@@ -894,6 +895,7 @@ export default defineComponent({
             clearExample();
             disposeGame();
             stopMusic();
+            clearAnnouncements();
             stage?.onGraphicsError.off(onGraphicsError);
             stage?.onZoomChange.off(onZoomChange);
             stage?.onGameViewportChange.off(onGameViewportChange);

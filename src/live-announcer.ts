@@ -6,6 +6,7 @@ export interface AnnounceOptions {
 
 interface ChannelState {
     message: Ref<string>;
+    pendingMessage: string | null;
     debounceTimer: ReturnType<typeof setTimeout> | null;
     frameHandle: number | ReturnType<typeof setTimeout> | null;
     frameUsesRaf: boolean;
@@ -13,6 +14,7 @@ interface ChannelState {
 
 const statusChannel: ChannelState = {
     message: ref(''),
+    pendingMessage: null,
     debounceTimer: null,
     frameHandle: null,
     frameUsesRaf: false,
@@ -20,6 +22,7 @@ const statusChannel: ChannelState = {
 
 const alertChannel: ChannelState = {
     message: ref(''),
+    pendingMessage: null,
     debounceTimer: null,
     frameHandle: null,
     frameUsesRaf: false,
@@ -39,15 +42,18 @@ function cancelPending(channel: ChannelState): void {
         channel.frameHandle = null;
         channel.frameUsesRaf = false;
     }
+    channel.pendingMessage = null;
 }
 
 function scheduleNextFrame(channel: ChannelState, text: string): void {
     // Clear first and apply on the next frame so repeated identical messages
     // still produce a detectable DOM mutation for VoiceOver, NVDA, and JAWS.
+    channel.pendingMessage = text;
     channel.message.value = '';
     const apply = () => {
         channel.frameHandle = null;
         channel.frameUsesRaf = false;
+        channel.pendingMessage = null;
         channel.message.value = text;
     };
     if (typeof requestAnimationFrame === 'function') {
@@ -68,6 +74,7 @@ function announce(channel: ChannelState, rawMessage: string, options?: AnnounceO
     }
     const debounceMs = options?.debounceMs ?? 0;
     if (debounceMs > 0) {
+        channel.pendingMessage = text;
         channel.debounceTimer = setTimeout(() => {
             channel.debounceTimer = null;
             scheduleNextFrame(channel, text);
@@ -78,11 +85,18 @@ function announce(channel: ChannelState, rawMessage: string, options?: AnnounceO
 }
 
 function clearChannel(channel: ChannelState, expected?: string): void {
-    if (expected !== undefined && channel.message.value !== expected.trim()) {
+    if (expected === undefined) {
+        cancelPending(channel);
+        channel.message.value = '';
         return;
     }
-    cancelPending(channel);
-    channel.message.value = '';
+    const target = expected.trim();
+    if (channel.pendingMessage === target) {
+        cancelPending(channel);
+    }
+    if (channel.message.value === target) {
+        channel.message.value = '';
+    }
 }
 
 export const statusMessage = readonly(statusChannel.message);

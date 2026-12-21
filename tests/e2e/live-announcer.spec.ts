@@ -97,4 +97,24 @@ test.describe('shared persistent live-region announcer', () => {
     ).toEqual(expect.arrayContaining(['', expect.stringMatching(/Zoom \d+%/)]))
     await expect(zoomOut).toBeFocused()
   })
+
+  test('clears queued and displayed route-specific announcements when navigating away', async ({ page }) => {
+    await page.goto('/game/1?group=0&level=0')
+
+    const polite = page.locator('.live-announcer [role="status"][aria-live="polite"][aria-atomic="true"]')
+    const assertive = page.locator('.live-announcer [role="alert"][aria-live="assertive"][aria-atomic="true"]')
+    await expect(assertive).toContainText(/missing|Could not load/i)
+
+    // Queue a debounced zoom status and immediately navigate back to Home before it fires.
+    const zoomIn = page.getByRole('button', { name: 'Zoom in' })
+    const levelSelectionLink = page.getByRole('link', { name: 'Level selection' }).last()
+    await zoomIn.click()
+    await levelSelectionLink.click()
+
+    await expect(page).toHaveURL(/\/$/)
+    // Wait past the 180ms control debounce and next animation frame.
+    await page.waitForTimeout(300)
+    await expect(assertive).toHaveText('')
+    await expect(polite).not.toContainText(/Zoom \d+%/)
+  })
 })
