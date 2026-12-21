@@ -295,12 +295,15 @@ export default defineComponent({
         function updateStats() {
             if (!game) return;
             const skills = game.getGameSkills();
-            const counts: Record<number, number> = {};
-            for (const skill of skillButtons) counts[skill.type] = skills.getSkill(skill.type);
-            skillCounts.value = counts;
+            const counts = skillCounts.value;
+            for (const skill of skillButtons) {
+                const count = skills.getSkill(skill.type);
+                if (counts[skill.type] !== count) counts[skill.type] = count;
+            }
             selectedSkill.value = skills.getSelectedSkill();
-            releaseRate.value = game.getVictoryCondition().getCurrentReleaseRate();
-            savedCount.value = game.getVictoryCondition().getSurvivorsCount();
+            const victory = game.getVictoryCondition();
+            releaseRate.value = victory.getCurrentReleaseRate();
+            savedCount.value = victory.getSurvivorsCount();
             gameTime.value = game.getGameTimer().getGameLeftTimeString();
         }
 

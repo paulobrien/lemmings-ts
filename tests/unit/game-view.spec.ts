@@ -7,6 +7,7 @@ import { readProgress } from '../../src/game/progress';
 import { CommandNuke } from '../../src/game/game-play/commands/command-nuke';
 
 const mock = vi.hoisted(() => {
+    const tickEvent: { handler?: () => void } = {};
     const timer = {
         running: false,
         speedFactor: 1,
@@ -15,7 +16,7 @@ const mock = vi.hoisted(() => {
         toggle: vi.fn(function (this: { running: boolean }) { this.running = !this.running; }),
         isRunning: vi.fn(function (this: { running: boolean }) { return this.running; }),
         getGameLeftTimeString: vi.fn(() => '5-00'),
-        onGameTick: { on: vi.fn() },
+        onGameTick: { on: vi.fn((handler: () => void) => { tickEvent.handler = handler; }) },
     };
     const level = { name: 'Just dig!', screenPositionX: 0, needCount: 8, releaseCount: 10, timeLimit: 5, render: vi.fn(), renderPreview: vi.fn(), entrances: [], setWindowsTerrain: vi.fn(), getWindowsTerrain: vi.fn(() => undefined) };
     const event = { on: vi.fn() };
@@ -31,10 +32,14 @@ const mock = vi.hoisted(() => {
     const nukeRequest: { handler?: () => void } = {};
     const fastForwardRequest: { handler?: () => void } = {};
     const effects = { play: vi.fn(async () => undefined), stop: vi.fn() };
+    const victoryCondition = {
+        getCurrentReleaseRate: vi.fn(() => 50),
+        getSurvivorsCount: vi.fn(() => 3),
+    };
     const game = {
         level,
         getGameTimer: vi.fn(() => timer), getGameSkills: vi.fn(() => skills),
-        getVictoryCondition: vi.fn(() => ({ getCurrentReleaseRate: () => 50, getSurvivorsCount: () => 3 })),
+        getVictoryCondition: vi.fn(() => victoryCondition),
         setGameDisplay: vi.fn(), setGuiDisplay: vi.fn(), setWindowsPanel: vi.fn(), setWindowsIconAnimationsEnabled: vi.fn(), setNukeRequestHandler: vi.fn((handler: () => void) => { nukeRequest.handler = handler; }),
         setFastForwardRequestHandler: vi.fn((handler: () => void) => { fastForwardRequest.handler = handler; }), setFastForwardActive: vi.fn(),
         setViewportProvider: vi.fn(), setMinimapNavigationHandler: vi.fn(), refreshGui: vi.fn(),
@@ -66,7 +71,7 @@ const mock = vi.hoisted(() => {
     const verifyHints = vi.fn(async (): Promise<'verified' | 'different' | 'unavailable'> => 'verified');
     const verifyWindowsHints = vi.fn(async (): Promise<'verified' | 'different' | 'unavailable'> => 'verified');
     const exampleMove = vi.fn(async (): Promise<{ x: number; y: number; skill: number; gameSeconds: number } | null> => ({ x: 100, y: 60, skill: 8, gameSeconds: 5 }));
-    return { timer, level, display, stage, game, skills, resources, music, midiContext, midiSynth, getWindowsAudioFile, prepareWindowsTerrain, prepareWindowsSprites, prepareWindowsObjects, prepareWindowsPanel, prepareWindowsLevelPreview, renderWindowsLevelPreview, config, getGame, replace, route, endEvent, soundEvent, effects, assignmentEvent, nukeRequest, fastForwardRequest, verifyHints, verifyWindowsHints, exampleMove, graphicsError, zoomChange, viewportChange };
+    return { timer, tickEvent, victoryCondition, level, display, stage, game, skills, resources, music, midiContext, midiSynth, getWindowsAudioFile, prepareWindowsTerrain, prepareWindowsSprites, prepareWindowsObjects, prepareWindowsPanel, prepareWindowsLevelPreview, renderWindowsLevelPreview, config, getGame, replace, route, endEvent, soundEvent, effects, assignmentEvent, nukeRequest, fastForwardRequest, verifyHints, verifyWindowsHints, exampleMove, graphicsError, zoomChange, viewportChange };
 });
 
 vi.mock('vue-router', () => ({
@@ -102,16 +107,25 @@ const mountedViews = new Set<() => void>();
 function mountView() {
     const container = document.createElement('div');
     document.body.appendChild(container);
+    let updates = 0;
+    let instance: ReturnType<typeof app.mount> | null = null;
     const app = createApp(GameView);
+    app.mixin({ updated() { if (this === instance) updates++; } });
     app.component('RouterLink', defineComponent({ setup: (_props, { slots }) => () => h('a', slots.default?.()) }));
-    app.mount(container);
+    instance = app.mount(container);
     const unmount = () => {
         if (!mountedViews.delete(unmount)) return;
         app.unmount();
         container.remove();
     };
     mountedViews.add(unmount);
-    return { container, unmount };
+    return {
+        container,
+        vm: instance as unknown as Record<string, unknown>,
+        getUpdates: () => updates,
+        resetUpdates: () => { updates = 0; },
+        unmount,
+    };
 }
 
 function button(container: HTMLElement, label: string): HTMLButtonElement {
@@ -141,10 +155,15 @@ describe('game view lifecycle', () => {
         localStorage.clear();
         mock.timer.running = false;
         mock.timer.speedFactor = 1;
+        mock.timer.getGameLeftTimeString.mockReset().mockReturnValue('5-00');
+        mock.tickEvent.handler = undefined;
+        mock.victoryCondition.getCurrentReleaseRate.mockReset().mockReturnValue(50);
+        mock.victoryCondition.getSurvivorsCount.mockReset().mockReturnValue(3);
         mock.route.params.gameType = '1';
         mock.route.query = {};
         mock.getGame.mockImplementation(async () => mock.game);
-        mock.skills.getSkill.mockImplementation(() => 10);
+        mock.skills.getSkill.mockReset().mockImplementation(() => 10);
+        mock.skills.getSelectedSkill.mockReset().mockReturnValue(1);
         mock.verifyHints.mockResolvedValue('verified');
         mock.verifyWindowsHints.mockResolvedValue('verified');
         mock.exampleMove.mockResolvedValue({ x: 100, y: 60, skill: 8, gameSeconds: 5 });
@@ -1205,6 +1224,109 @@ describe('game view lifecycle', () => {
         expect(instructions.textContent).not.toContain('In Windows mode, use the pause-menu buttons');
         expect(hint.textContent).toContain('Move view left/right');
         expect(hint.textContent).toContain('Shift with the arrow keys');
+        wrapper.unmount();
+    });
+
+    it('skips renders for unchanged ticks and refreshes all skill counts on restart', async () => {
+        const counts = new Map<number, number>([[1, 10], [2, 10], [3, 10], [4, 10], [5, 10], [6, 10], [7, 10], [8, 10]]);
+        mock.skills.getSkill.mockImplementation((type: number) => counts.get(type) ?? 0);
+        const wrapper = mountView();
+        await flushPromises();
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+
+        const initialSkillCounts = wrapper.vm.skillCounts;
+        wrapper.resetUpdates();
+        for (let tick = 0; tick < 10; tick++) {
+            mock.tickEvent.handler?.();
+            await nextTick();
+        }
+        expect(wrapper.vm.skillCounts).toBe(initialSkillCounts);
+        expect(wrapper.getUpdates()).toBe(0);
+
+        counts.set(8, 9);
+        mock.tickEvent.handler?.();
+        await nextTick();
+        expect(wrapper.vm.skillCounts).toBe(initialSkillCounts);
+        expect(wrapper.getUpdates()).toBe(1);
+        expect(button(wrapper.container, 'Dig9')).toBeDefined();
+
+        mock.tickEvent.handler?.();
+        await nextTick();
+        expect(wrapper.getUpdates()).toBe(1);
+
+        // Restarting with different skill counts overwrites all eight entries so no counts leak.
+        counts.set(1, 2);
+        counts.set(2, 0);
+        counts.set(3, 1);
+        counts.set(4, 3);
+        counts.set(5, 4);
+        counts.set(6, 5);
+        counts.set(7, 6);
+        counts.set(8, 0);
+        button(wrapper.container, 'Restart').click();
+        await flushPromises();
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+        expect(wrapper.vm.skillCounts).toEqual(Object.fromEntries(counts));
+        expect(button(wrapper.container, 'Climb2').disabled).toBe(false);
+        expect(button(wrapper.container, 'Float0').disabled).toBe(true);
+        expect(button(wrapper.container, 'Dig0').disabled).toBe(true);
+        wrapper.unmount();
+    });
+
+    it('keeps accessible controls synced during active native Windows play while skipping unchanged tick re-renders', async () => {
+        localStorage.setItem('lemmings.game-mode.v1', 'windows');
+        mock.prepareWindowsPanel.mockResolvedValue({ panel: Array(13).fill({}), nativePanel: Array(13).fill({}), skillIcons: [] });
+        let digCount = 10;
+        let selected = 1;
+        let rate = 50;
+        let saved = 3;
+        let time = '5-00';
+        mock.skills.getSkill.mockImplementation((type: number) => type === 8 ? digCount : 10);
+        mock.skills.getSelectedSkill.mockImplementation(() => selected);
+        mock.victoryCondition.getCurrentReleaseRate.mockImplementation(() => rate);
+        mock.victoryCondition.getSurvivorsCount.mockImplementation(() => saved);
+        mock.timer.getGameLeftTimeString.mockImplementation(() => time);
+
+        const wrapper = mountView();
+        await flushPromises();
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+
+        const digButton = button(wrapper.container, 'Dig10');
+        expect(digButton.closest('.windows-hidden-controls')).not.toBeNull();
+        digButton.focus();
+        expect(document.activeElement).toBe(digButton);
+
+        wrapper.resetUpdates();
+        for (let tick = 0; tick < 5; tick++) {
+            mock.tickEvent.handler?.();
+            await nextTick();
+        }
+        expect(wrapper.getUpdates()).toBe(0);
+        expect(digButton.textContent?.trim()).toBe('Dig10');
+
+        digCount = 7;
+        selected = 8;
+        rate = 65;
+        saved = 5;
+        time = '4-42';
+        mock.tickEvent.handler?.();
+        await nextTick();
+
+        expect(wrapper.getUpdates()).toBe(1);
+        expect(document.activeElement).toBe(digButton);
+        expect(digButton.textContent?.trim()).toBe('Dig7');
+        expect(digButton.getAttribute('aria-pressed')).toBe('true');
+        expect(wrapper.container.querySelector('.saved-count')?.textContent).toBe('Saved 5');
+        expect(wrapper.container.querySelector('#game-objective')?.textContent).toContain('Saved 5.');
+        expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-42');
+        expect(wrapper.container.textContent).toContain('Release rate: 65');
+
+        mock.tickEvent.handler?.();
+        await nextTick();
+        expect(wrapper.getUpdates()).toBe(1);
         wrapper.unmount();
     });
 });
