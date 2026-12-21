@@ -1024,4 +1024,23 @@ describe('game view lifecycle', () => {
         expect(wrapper.container.textContent).not.toContain('Tested example, not live advice');
         wrapper.unmount();
     });
+
+    it('omits aria-controls and exposes aria-expanded="false" on pause buttons while unpaused', async () => {
+        const wrapper = mountView();
+        await flushPromises();
+        button(wrapper.container, 'Start level').click();
+        await flushPromises();
+        const toolbarPause = button(wrapper.container, 'Pause');
+        expect(wrapper.container.querySelector('#pause-menu')).toBeNull();
+        expect(toolbarPause.getAttribute('aria-expanded')).toBe('false');
+        expect(toolbarPause.hasAttribute('aria-controls')).toBe(false);
+
+        button(wrapper.container, 'Fullscreen').click();
+        await flushPromises();
+        const fullscreenPause = wrapper.container.querySelector<HTMLButtonElement>('button.fullscreen-a11y-pause');
+        expect(fullscreenPause).not.toBeNull();
+        expect(fullscreenPause?.getAttribute('aria-expanded')).toBe('false');
+        expect(fullscreenPause?.hasAttribute('aria-controls')).toBe(false);
+        wrapper.unmount();
+    });
 });
