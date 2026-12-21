@@ -212,6 +212,26 @@ export default defineComponent({
         let exampleGeneration = 0;
 
         const title = computed(() => level.value?.name || 'Loading level');
+        watch([title, groupName, levelIndex, loading, error], ([currentTitle, currentGroup, currentLevelIndex, isLoading, currentError]) => {
+            if (disposed || typeof document === 'undefined') return;
+            const appTitle = 'Lemmings TS';
+            if (currentError) {
+                document.title = `Level unavailable - ${appTitle}`;
+                return;
+            }
+            if (isLoading) {
+                document.title = `Loading level - ${appTitle}`;
+                return;
+            }
+            if (level.value?.name) {
+                const levelContext = currentGroup
+                    ? `${currentGroup} Level ${currentLevelIndex + 1}`
+                    : `Level ${currentLevelIndex + 1}`;
+                document.title = `${currentTitle} - ${levelContext} - ${appTitle}`;
+                return;
+            }
+            document.title = `${currentTitle} - ${appTitle}`;
+        }, { immediate: true });
         const canPlay = computed(() => !!level.value && !loading.value && !error.value);
         const testedSolution = computed(() => gameType.value !== GameTypes.LEMMINGS ? undefined :
             gameMode.value === 'windows' ? getWindowsTestedSolution(groupIndex.value, levelIndex.value) :

@@ -1024,4 +1024,60 @@ describe('game view lifecycle', () => {
         expect(wrapper.container.textContent).not.toContain('Tested example, not live advice');
         wrapper.unmount();
     });
+
+    it('updates document.title for loading, active level, level changes, errors, and skips writes after unmount', async () => {
+        document.title = 'Lemmings TS';
+        let finishFirst!: (level: typeof mock.level) => void;
+        mock.resources.getLevel.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }));
+        const wrapper = mountView();
+        await flushPromises();
+        expect(document.title).toBe('Loading level - Lemmings TS');
+
+        finishFirst({ ...mock.level, name: 'Just dig!' });
+        await flushPromises();
+        expect(document.title).toBe('Just dig! - Fun Level 1 - Lemmings TS');
+
+        mock.resources.getLevel.mockResolvedValueOnce({ ...mock.level, name: 'Only floaters can survive this' });
+        button(wrapper.container, 'Next level').click();
+        await flushPromises();
+        expect(document.title).toBe('Only floaters can survive this - Fun Level 2 - Lemmings TS');
+
+        mock.resources.getLevel.mockRejectedValueOnce(new Error('Could not load this level.'));
+        button(wrapper.container, 'Previous level').click();
+        await flushPromises();
+        expect(document.title).toBe('Level unavailable - Lemmings TS');
+
+        let finishPending!: (level: typeof mock.level) => void;
+        mock.resources.getLevel.mockImplementationOnce(() => new Promise(resolve => { finishPending = resolve; }));
+        button(wrapper.container, 'Next level').click();
+        await flushPromises();
+        wrapper.unmount();
+
+        document.title = 'Level selection - Lemmings TS';
+        finishPending({ ...mock.level, name: 'Late level' });
+        await flushPromises();
+        expect(document.title).toBe('Level selection - Lemmings TS');
+    });
+
+    it('exposes top-level landmarks outside main and gives .game-toolbar a group role', async () => {
+        const wrapper = mountView();
+        await flushPromises();
+        const pageShell = wrapper.container.querySelector('.game-page');
+        const main = wrapper.container.querySelector('main');
+        const header = wrapper.container.querySelector('header.game-header');
+        const nav = wrapper.container.querySelector('nav.level-navigation');
+        const screen = wrapper.container.querySelector('section.game-screen');
+        const toolbar = wrapper.container.querySelector('.game-toolbar');
+
+        expect(pageShell?.tagName).toBe('DIV');
+        expect(main).not.toBeNull();
+        expect(header).not.toBeNull();
+        expect(nav).not.toBeNull();
+        expect(main!.contains(header)).toBe(false);
+        expect(main!.contains(nav)).toBe(false);
+        expect(main!.contains(screen)).toBe(true);
+        expect(toolbar?.getAttribute('role')).toBe('group');
+        expect(toolbar?.getAttribute('aria-label')).toBe('Level controls');
+        wrapper.unmount();
+    });
 });

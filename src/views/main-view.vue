@@ -1,7 +1,8 @@
 <template>
-  <main class="home" :class="{ 'is-ready': ready }">
+  <div class="home" :class="{ 'is-ready': ready }">
     <div class="home-inner">
       <header class="topbar"><span class="brand">LEMMINGS <span>TS</span></span></header>
+      <main>
       <section class="hero" aria-labelledby="welcome-title">
         <div class="hero-copy">
           <h1 id="welcome-title">Let's get them home.</h1>
@@ -97,9 +98,10 @@
           <input ref="backupInput" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onBackupSelected" />
         </div>
       </section>
+      </main>
       <footer><span>Made for Vanessa ❤️</span><a :href="`${baseUrl}third-party.html`">Source and licences</a><span>Open online and reload for updates.</span><button class="text-button reload-button" type="button" :disabled="busy || voiceBusy || checkingAutomaticFiles || windowsSetup === 'checking'" @click="reloadApp">Reload app</button></footer>
     </div>
-  </main>
+  </div>
 </template>
 
 <script setup lang="ts">
