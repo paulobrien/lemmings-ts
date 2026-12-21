@@ -70,38 +70,36 @@ export async function importWindowsGameIfMissing(files: FileList | readonly File
 async function importFiles(files: FileList | readonly File[], onlyIfMissing: boolean): Promise<boolean> {
   const selected = await prepareWindowsGame(files);
   const db = await openDatabase();
-  try {
-    const tx = db.transaction(STORE, 'readwrite');
-    const done = transactionDone(tx);
-    const store = tx.objectStore(STORE);
-    let imported = false;
-    const write = () => { store.clear(); for (const file of selected) store.put(file.data, file.name); imported = true; };
-    if (onlyIfMissing) { const count = store.count(); count.onsuccess = () => { if (count.result === 0) write(); }; }
-    else write();
-    await done;
-    return imported;
-  } finally { db.close(); }
+  const tx = db.transaction(STORE, 'readwrite');
+  const done = transactionDone(tx);
+  const store = tx.objectStore(STORE);
+  let imported = false;
+  const write = () => { store.clear(); for (const file of selected) store.put(file.data, file.name); imported = true; };
+  if (onlyIfMissing) { const count = store.count(); count.onsuccess = () => { if (count.result === 0) write(); }; }
+  else write();
+  await done;
+  return imported;
 }
 async function keys(): Promise<Set<IDBValidKey>> {
   const db = await openDatabase();
-  try {
-    const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys();
-    return await new Promise((resolve, reject) => { request.onsuccess = () => resolve(new Set(request.result)); request.onerror = () => reject(new Error('Could not check Windows game data.')); });
-  } finally { db.close(); }
+  const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys();
+  return await new Promise((resolve, reject) => { request.onsuccess = () => resolve(new Set(request.result)); request.onerror = () => reject(new Error('Could not check Windows game data.')); });
 }
 export async function hasWindowsGame(): Promise<boolean> { const saved = await keys(); return WINDOWS_GAME_FILES.every(name => saved.has(name)); }
 export async function canAutoImportWindowsGame(): Promise<boolean> { return (await keys()).size === 0; }
 export async function clearWindowsGame(): Promise<void> {
   const db = await openDatabase();
-  try { const tx = db.transaction(STORE, 'readwrite'); const done = transactionDone(tx); const store = tx.objectStore(STORE); store.clear(); store.put(true, REMOVED); await done; }
-  finally { db.close(); }
+  const tx = db.transaction(STORE, 'readwrite');
+  const done = transactionDone(tx);
+  const store = tx.objectStore(STORE);
+  store.clear();
+  store.put(true, REMOVED);
+  await done;
 }
 export async function getWindowsGameFile(filename: string): Promise<ArrayBuffer | undefined> {
   const name = filename.toUpperCase();
   if (!allowed.has(name)) return undefined;
   const db = await openDatabase();
-  try {
-    const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(name);
-    return await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined); request.onerror = () => reject(new Error(`Could not read ${name} from local Windows game storage.`)); });
-  } finally { db.close(); }
+  const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(name);
+  return await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined); request.onerror = () => reject(new Error(`Could not read ${name} from local Windows game storage.`)); });
 }

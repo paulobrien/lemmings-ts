@@ -2,14 +2,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WINDOWS_UI_GRAPHICS_FILES } from '../../src/game/resources/file/windows-graphics-names';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), palette: vi.fn(), sprites: vi.fn(), putImageData: vi.fn() }));
-vi.mock('../../src/game/resources/file/windows-graphics-store', () => ({ getWindowsGraphicsFile: mocks.read }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), readMany: vi.fn(), palette: vi.fn(), sprites: vi.fn(), putImageData: vi.fn() }));
+vi.mock('../../src/game/resources/file/windows-graphics-store', () => ({
+  getWindowsGraphicsFiles: mocks.readMany,
+}));
 vi.mock('../../src/game/resources/windows-graphics', () => ({ decodeWindowsPalette: mocks.palette, decodeWindowsSprites: mocks.sprites }));
 import { prepareWindowsPanel } from '../../src/game/resources/windows-panel';
 
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.read.mockResolvedValue(new ArrayBuffer(1));
+  mocks.readMany.mockImplementation((names: readonly string[]) => Promise.all(names.map(name => mocks.read(name))));
   const palette = new Uint32Array(256); palette[1] = 0x112233;
   mocks.palette.mockReturnValue(palette);
   const indices = new Uint8Array(32 * 40), mask = new Uint8Array(32 * 40);
