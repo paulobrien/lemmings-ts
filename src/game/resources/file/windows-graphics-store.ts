@@ -85,57 +85,53 @@ export async function importWindowsGraphicsIfMissing(files: FileList | readonly 
 async function importFiles(files: FileList | readonly File[], onlyIfMissing: boolean): Promise<boolean> {
   const selection = await prepareWindowsGraphics(files);
   const db = await openDatabase();
-  try {
-    const transaction = db.transaction(STORE, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE);
-    let imported = false;
-    const write = () => {
-      store.clear();
-      for (const file of selection) store.put(file.data, file.name);
-      imported = true;
-    };
-    if (onlyIfMissing) {
-      const count = store.count();
-      count.onsuccess = () => {
-        if (count.result === 0) { write(); return; }
-        // Existing installs may acquire optional assets only from a bundle
-        // with the same palette, never from a different edition or after removal.
-        const keys = store.getAllKeys();
-        keys.onsuccess = () => {
-          const saved = new Set(keys.result);
-          if (saved.has(REMOVED) || !WINDOWS_GRAPHICS_FILES.every(name => saved.has(name))) return;
-          const palette = store.get('FE.PAL');
-          palette.onsuccess = () => {
-            const existing = palette.result as ArrayBuffer | undefined;
-            const supplied = selection.find(file => file.name === 'FE.PAL')?.data;
-            if (!existing || !supplied || existing.byteLength !== supplied.byteLength) return;
-            const suppliedBytes = new Uint8Array(supplied);
-            if (!new Uint8Array(existing).every((value, index) => value === suppliedBytes[index])) return;
-            for (const file of selection) {
-              if (WINDOWS_OPTIONAL_GRAPHICS_FILES.includes(file.name) && !saved.has(file.name)) {
-                store.put(file.data, file.name);
-                imported = true;
-              }
+  const transaction = db.transaction(STORE, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE);
+  let imported = false;
+  const write = () => {
+    store.clear();
+    for (const file of selection) store.put(file.data, file.name);
+    imported = true;
+  };
+  if (onlyIfMissing) {
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result === 0) { write(); return; }
+      // Existing installs may acquire optional assets only from a bundle
+      // with the same palette, never from a different edition or after removal.
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => {
+        const saved = new Set(keys.result);
+        if (saved.has(REMOVED) || !WINDOWS_GRAPHICS_FILES.every(name => saved.has(name))) return;
+        const palette = store.get('FE.PAL');
+        palette.onsuccess = () => {
+          const existing = palette.result as ArrayBuffer | undefined;
+          const supplied = selection.find(file => file.name === 'FE.PAL')?.data;
+          if (!existing || !supplied || existing.byteLength !== supplied.byteLength) return;
+          const suppliedBytes = new Uint8Array(supplied);
+          if (!new Uint8Array(existing).every((value, index) => value === suppliedBytes[index])) return;
+          for (const file of selection) {
+            if (WINDOWS_OPTIONAL_GRAPHICS_FILES.includes(file.name) && !saved.has(file.name)) {
+              store.put(file.data, file.name);
+              imported = true;
             }
-          };
+          }
         };
       };
-    } else write();
-    await done;
-    return imported;
-  } finally { db.close(); }
+    };
+  } else write();
+  await done;
+  return imported;
 }
 
 async function keys(): Promise<Set<IDBValidKey>> {
   const db = await openDatabase();
-  try {
-    const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys();
-    return await new Promise((resolve, reject) => {
-      request.onsuccess = () => resolve(new Set(request.result));
-      request.onerror = () => reject(new Error('Could not check local graphics files.'));
-    });
-  } finally { db.close(); }
+  const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys();
+  return await new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(new Set(request.result));
+    request.onerror = () => reject(new Error('Could not check local graphics files.'));
+  });
 }
 export async function hasWindowsGraphics(): Promise<boolean> {
   const saved = await keys();
@@ -143,11 +139,24 @@ export async function hasWindowsGraphics(): Promise<boolean> {
 }
 /** Standalone needs the low-resolution simulation sprites and complete controls. */
 export async function hasStandaloneWindowsGraphics(): Promise<boolean> {
-  const saved = await keys();
-  if (!WINDOWS_STANDALONE_GRAPHICS_FILES.every(name => saved.has(name))) return false;
+  const db = await openDatabase();
+  const store = db.transaction(STORE, 'readonly').objectStore(STORE);
+  const lemmings = await new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+    const keysRequest = store.getAllKeys();
+    keysRequest.onerror = () => reject(new Error('Could not check local graphics files.'));
+    keysRequest.onsuccess = () => {
+      const saved = new Set(keysRequest.result);
+      if (!WINDOWS_STANDALONE_GRAPHICS_FILES.every(name => saved.has(name))) {
+        resolve(undefined);
+        return;
+      }
+      const spriteRequest = store.get('LEMMSMA.SPR');
+      spriteRequest.onsuccess = () => resolve(spriteRequest.result as ArrayBuffer | undefined);
+      spriteRequest.onerror = () => resolve(undefined);
+    };
+  });
+  if (!lemmings) return false;
   try {
-    const lemmings = await getWindowsGraphicsFile('LEMMSMA.SPR');
-    if (!lemmings) return false;
     createWindowsMaskProvider(new Uint8Array(lemmings));
     return true;
   } catch { return false; }
@@ -163,24 +172,40 @@ export async function canAutoImportWindowsUiGraphics(): Promise<boolean> {
 }
 export async function clearWindowsGraphics(): Promise<void> {
   const db = await openDatabase();
-  try {
-    const transaction = db.transaction(STORE, 'readwrite');
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(STORE);
-    store.clear();
-    store.put(true, REMOVED);
-    await done;
-  } finally { db.close(); }
+  const transaction = db.transaction(STORE, 'readwrite');
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(STORE);
+  store.clear();
+  store.put(true, REMOVED);
+  await done;
 }
 export async function getWindowsGraphicsFile(filename: string): Promise<ArrayBuffer | undefined> {
   const name = filename.toUpperCase();
   if (!allowed.has(name)) return undefined;
   const db = await openDatabase();
-  try {
-    const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(name);
-    return await new Promise((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined);
-      request.onerror = () => reject(new Error(`Could not read ${name} from local graphics storage.`));
-    });
-  } finally { db.close(); }
+  const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(name);
+  return await new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined);
+    request.onerror = () => reject(new Error(`Could not read ${name} from local graphics storage.`));
+  });
+}
+export async function getWindowsGraphicsFiles(filenames: readonly string[]): Promise<(ArrayBuffer | undefined)[]> {
+  const names = filenames.map(filename => filename.toUpperCase());
+  if (!names.some(name => allowed.has(name))) return names.map(() => undefined);
+  const db = await openDatabase();
+  const store = db.transaction(STORE, 'readonly').objectStore(STORE);
+  const pending = new Map<string, Promise<ArrayBuffer | undefined>>();
+  return Promise.all(names.map(name => {
+    if (!allowed.has(name)) return Promise.resolve(undefined);
+    let requestPromise = pending.get(name);
+    if (!requestPromise) {
+      const request = store.get(name);
+      requestPromise = new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined);
+        request.onerror = () => reject(new Error(`Could not read ${name} from local graphics storage.`));
+      });
+      pending.set(name, requestPromise);
+    }
+    return requestPromise;
+  }));
 }

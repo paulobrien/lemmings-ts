@@ -12,7 +12,7 @@ import { AudioPlayer } from './resources/sound/audio-player';
 import { SoundImageManager } from './resources/sound/sound-image-manager';
 import { SoundImagePlayer } from './resources/sound/sound-image-player';
 import { getWindowsGameFile } from './resources/file/windows-game-store';
-import { getWindowsGraphicsFile } from './resources/file/windows-graphics-store';
+import { getWindowsGraphicsFile, getWindowsGraphicsFiles } from './resources/file/windows-graphics-store';
 import { readWindowsLevelRecord, type WindowsLevelGroup } from './resources/windows-level-database';
 import { prepareStandaloneWindowsSprites } from './resources/standalone-windows-sprites';
 import { createWindowsLevel } from './resources/windows-level-art';
@@ -95,10 +95,9 @@ export class GameResources {
             if (!record) throw new Error(`Windows level file ${entry.fileName} is missing.`);
             const reader = readWindowsLevelRecord(entry, record);
             const style = reader.graphicSet1;
-            const [ground, terrain, objects] = await Promise.all([
+            const [ground, [terrain, objects]] = await Promise.all([
                 getWindowsGameFile(`GROUND${style}O.DAT`),
-                getWindowsGraphicsFile(`LEVEL${style}S.SPR`),
-                getWindowsGraphicsFile(`LEVEL${style}OS.SPR`),
+                getWindowsGraphicsFiles([`LEVEL${style}S.SPR`, `LEVEL${style}OS.SPR`]),
             ]);
             if (!ground || !terrain || !objects) throw new Error('Windows level artwork is missing. Please add the Windows files again.');
             return createWindowsLevel(reader, levelMode, levelIndex, ground, terrain, objects);

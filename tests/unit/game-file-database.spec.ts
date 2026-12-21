@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GAME_DATABASE, ORIGINAL_STORE, WINDOWS_GAME_STORE, openGameDatabase, transactionDone } from '../../src/game/resources/file/game-file-database';
 import { getLemmingsFile, getWindowsAudioFile } from '../../src/game/resources/file/game-file-store';
@@ -85,5 +85,86 @@ describe('unified game database migration', () => {
     await expect(getWindowsGameFile('LVL0000.LVL')).rejects.toThrow('another tab');
     oldTab.close();
     expect(await getWindowsGameFile('LVL0000.LVL')).toEqual(new Uint8Array([44]).buffer);
+  });
+  it('reuses one database open and one metadata migration check across concurrent and sequential reads', async () => {
+    await importWindowsFiles(windowsFiles(3));
+    // Simulate a fresh page load against an already-migrated database by using a fresh factory seeded at v2,
+    // or verify directly on the current factory after reopening via deleteDatabase.
+    const openSpy = vi.spyOn(indexedDB, 'open');
+    const metadataTx = vi.fn();
+    const origTransaction = IDBDatabase.prototype.transaction;
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames, mode) {
+      const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+      if (names.includes('metadata')) metadataTx(names, mode);
+      return origTransaction.call(this, storeNames, mode);
+    });
+
+    // Subsequent concurrent and sequential reads on the already-open shared handle do not reopen or re-check metadata.
+    const [audio, graphics, game] = await Promise.all([
+      getWindowsAudioFile('LETSGO.WAV'),
+      getWindowsGraphicsFile('LEMMBIG.SPR'),
+      getWindowsGameFile('LVL0000.LVL'),
+    ]);
+    expect(audio).toBeDefined();
+    expect(graphics).toBeDefined();
+    expect(game).toBeDefined();
+    expect(await getWindowsGameFile('LVL0000.LVL')).toEqual(game);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(metadataTx).not.toHaveBeenCalled();
+
+    // On a fresh factory with an existing v2 database, concurrent and repeated reads open once and check metadata once.
+    const freshFactory = new IDBFactory();
+    vi.stubGlobal('indexedDB', freshFactory);
+    await new Promise<void>((resolve, reject) => {
+      const req = freshFactory.open(GAME_DATABASE, 2);
+      req.onupgradeneeded = () => {
+        for (const store of [ORIGINAL_STORE, 'windows-graphics', WINDOWS_GAME_STORE, 'metadata']) {
+          req.result.createObjectStore(store);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['metadata', WINDOWS_GAME_STORE], 'readwrite');
+        tx.objectStore('metadata').put(true, 'windows-legacy-migrated');
+        tx.objectStore(WINDOWS_GAME_STORE).put(new Uint8Array([77]).buffer, 'LVL0000.LVL');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const freshOpenSpy = vi.spyOn(freshFactory, 'open');
+    metadataTx.mockClear();
+    const [db1, db2, level1] = await Promise.all([
+      openGameDatabase(),
+      openGameDatabase(),
+      getWindowsGameFile('LVL0000.LVL'),
+    ]);
+    const level2 = await getWindowsGameFile('LVL0000.LVL');
+    expect(db1).toBe(db2);
+    expect(level1).toEqual(new Uint8Array([77]).buffer);
+    expect(level2).toEqual(new Uint8Array([77]).buffer);
+    expect(freshOpenSpy).toHaveBeenCalledTimes(1);
+    expect(metadataTx).toHaveBeenCalledTimes(1);
+  });
+  it('closes and evicts the cached handle on deleteDatabase and onclose so subsequent opens succeed', async () => {
+    await seedLegacy();
+    const first = await openGameDatabase();
+    expect(await getWindowsGameFile('LVL0000.LVL')).toEqual(new Uint8Array([44]).buffer);
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(GAME_DATABASE);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+
+    const second = await openGameDatabase();
+    expect(second).not.toBe(first);
+    expect(await getWindowsGameFile('LVL0000.LVL')).toBeUndefined();
+
+    // Abnormal close (onclose) evicts the cached handle too.
+    second.onclose?.(new Event('close'));
+    const third = await openGameDatabase();
+    expect(third).not.toBe(second);
   });
 });

@@ -1,6 +1,6 @@
 import { LemmingsSprite } from './lemmings-sprite';
 import { ColorPalette } from './lemmings/color-palette';
-import { getWindowsGraphicsFile } from './file/windows-graphics-store';
+import { getWindowsGraphicsFiles } from './file/windows-graphics-store';
 import { decodeWindowsPalette, decodeWindowsSprites } from './windows-graphics';
 import { mapWindowsLemmingSprites } from './windows-lemming-sprites';
 
@@ -10,9 +10,7 @@ import { mapWindowsLemmingSprites } from './windows-lemming-sprites';
  * through the same map as the normal Windows renderer.
  */
 export async function prepareStandaloneWindowsSprites(): Promise<LemmingsSprite> {
-  const [spriteBytes, paletteBytes] = await Promise.all([
-    getWindowsGraphicsFile('LEMMBIG.SPR'), getWindowsGraphicsFile('FE.PAL'),
-  ]);
+  const [spriteBytes, paletteBytes] = await getWindowsGraphicsFiles(['LEMMBIG.SPR', 'FE.PAL']);
   if (!spriteBytes || !paletteBytes) throw new Error('Windows lemming artwork is missing.');
   const logical = new LemmingsSprite(null, new ColorPalette());
   const native = mapWindowsLemmingSprites(logical,

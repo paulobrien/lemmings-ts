@@ -53,6 +53,7 @@ async function legacyEntries(name: string, store: string): Promise<[IDBValidKey,
 }
 
 const cleanedFactories = new WeakSet<IDBFactory>();
+const openConnections = new WeakMap<IDBFactory, Promise<IDBDatabase>>();
 function removeMigratedDatabases(): void {
   if (cleanedFactories.has(indexedDB)) return;
   const factory = indexedDB;
@@ -95,8 +96,34 @@ async function migrateLegacyWindows(database: IDBDatabase): Promise<void> {
 }
 
 /** Upgrade in place, preserving DOS/audio, then migrate old Windows stores once. */
-export async function openGameDatabase(): Promise<IDBDatabase> {
-  const database = await open(GAME_DATABASE, 2);
-  try { await migrateLegacyWindows(database); return database; }
-  catch (error) { database.close(); throw error; }
+export function openGameDatabase(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('Local storage is unavailable. Enable site storage and try again.'));
+  }
+  const factory = indexedDB;
+  const cached = openConnections.get(factory);
+  if (cached) return cached;
+  const pending = (async () => {
+    const evict = () => {
+      if (openConnections.get(factory) === pending) openConnections.delete(factory);
+    };
+    let database: IDBDatabase | undefined;
+    try {
+      database = await open(GAME_DATABASE, 2);
+      database.onversionchange = () => {
+        evict();
+        cleanedFactories.delete(factory);
+        database!.close();
+      };
+      database.onclose = evict;
+      await migrateLegacyWindows(database);
+      return database;
+    } catch (error) {
+      evict();
+      database?.close();
+      throw error;
+    }
+  })();
+  openConnections.set(factory, pending);
+  return pending;
 }

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { indexedDB } from 'fake-indexeddb';
+import { IDBDatabase, indexedDB } from 'fake-indexeddb';
 import { zipSync } from 'fflate';
 import { WINDOWS_GRAPHICS_FILES, WINDOWS_UI_GRAPHICS_FILES, WINDOWS_GAME_GRAPHICS_FILES, WINDOWS_EXTRA_UI_GRAPHICS_FILES } from '../../src/game/resources/file/windows-graphics-names';
-import { canAutoImportWindowsGraphics, canAutoImportWindowsUiGraphics, clearWindowsGraphics, getWindowsGraphicsFile, hasWindowsGraphics, hasStandaloneWindowsGraphics,
+import { canAutoImportWindowsGraphics, canAutoImportWindowsUiGraphics, clearWindowsGraphics, getWindowsGraphicsFile, getWindowsGraphicsFiles, hasWindowsGraphics, hasStandaloneWindowsGraphics,
   importWindowsGraphics, importWindowsGraphicsIfMissing } from '../../src/game/resources/file/windows-graphics-store';
 import { windowsBitmap } from '../helpers/synthetic-windows';
 
@@ -110,5 +110,29 @@ describe('optional Windows graphics storage', () => {
     const iconFiles = [...WINDOWS_UI_GRAPHICS_FILES, ...WINDOWS_GAME_GRAPHICS_FILES].map(name => new File([sprite()], name));
     expect(await importWindowsGraphicsIfMissing([...files(), ...iconFiles])).toBe(false);
     expect(await getWindowsGraphicsFile('ICO_CLIM.SPR')).toBeUndefined();
+  });
+
+  it('reads multiple graphics files in one readonly transaction with case normalization and filtering', async () => {
+    await importWindowsGraphics(files());
+    const txSpy = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    const results = await getWindowsGraphicsFiles(['fe.pal', 'LEMMBIG.SPR', 'unrelated.txt', 'fe.pal']);
+    expect(results[0]).toEqual(palette().buffer);
+    expect(results[1]).toEqual(sprite().buffer);
+    expect(results[2]).toBeUndefined();
+    expect(results[3]).toEqual(palette().buffer);
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    txSpy.mockClear();
+    expect(await getWindowsGraphicsFiles(['unrelated.txt'])).toEqual([undefined]);
+    expect(txSpy).not.toHaveBeenCalled();
+    txSpy.mockRestore();
+  });
+
+  it('checks standalone graphics keys and LEMMSMA.SPR in a single readonly transaction', async () => {
+    const iconFiles = [...WINDOWS_UI_GRAPHICS_FILES, ...WINDOWS_GAME_GRAPHICS_FILES].map(name => new File([sprite()], name));
+    await importWindowsGraphics([...files(), ...iconFiles]);
+    const txSpy = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    expect(await hasStandaloneWindowsGraphics()).toBe(false);
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    txSpy.mockRestore();
   });
 });
