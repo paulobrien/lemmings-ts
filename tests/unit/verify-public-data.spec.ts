@@ -35,7 +35,9 @@ describe('public game-data protection', () => {
 
   it('rejects symlinks, including those posing as documentation', () => {
     const root = publicDirectory()
-    symlinkSync(join(root, 'missing'), join(root, 'data', 'lemmings', 'README.md'))
+    const target = join(root, 'outside')
+    mkdirSync(target)
+    symlinkSync(target, join(root, 'data', 'lemmings', 'README.md'), 'junction')
     expect(() => verifyPublicData(root)).toThrow('Unexpected file in public/data')
   })
 })
