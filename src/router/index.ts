@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import MainView from '@/views/main-view.vue';
-import GameView from '@/views/game-view.vue';
 
 const routes: Array<RouteRecordRaw> = [
   {
@@ -11,7 +10,7 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/game/:gameType',
     name: 'game',
-    component: GameView
+    component: () => import('@/views/game-view.vue')
   },
   {
     path: '/:pathMatch(.*)*',

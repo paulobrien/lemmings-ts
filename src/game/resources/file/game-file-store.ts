@@ -1,5 +1,4 @@
 import { openGameDatabase as openDatabase, transactionDone, ORIGINAL_STORE } from './game-file-database';
-import { unzipSync } from 'fflate';
 import { REQUIRED_LEMMINGS_FILES } from './dos-file-names';
 import { validateDosFiles } from './validate-dos-files';
 import { WINDOWS_AUDIO_FILES, WINDOWS_VOICE_FILES, validateWindowsMusicFile, validateWindowsVoiceFile, type WindowsVoiceFile } from './windows-voice-files';
@@ -62,6 +61,7 @@ async function importFiles(files: FileList | readonly File[], onlyIfEmpty: boole
     let validationError: Error | undefined;
     const archiveNames = new Set<string>();
     try {
+      const { unzipSync } = await import('fflate');
       const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()), {
         filter: entry => {
           const name = entry.name.split(/[\\/]/).pop()?.toUpperCase() || '';
@@ -223,6 +223,7 @@ export async function prepareWindowsAudio(files: FileList | readonly File[]): Pr
     let validationError: Error | undefined;
     const names = new Set<string>();
     try {
+      const { unzipSync } = await import('fflate');
       const entries = unzipSync(new Uint8Array(await archives[0].arrayBuffer()), {
         filter: entry => {
           const name = entry.name.split(/[\\/]/).pop()?.toUpperCase() || '';

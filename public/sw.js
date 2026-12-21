@@ -3,6 +3,7 @@
 const CACHE = 'lemmings-shell-v2';
 const base = new URL('./', self.location.href);
 const appUrl = new URL('./', base).href;
+const manifestUrl = new URL('asset-manifest.json', base).href;
 const indexPath = new URL('index.html', base).pathname;
 const gamePath = new URL('game/', base).pathname;
 const localGamePath = new URL('data/local-game/', base).pathname;
@@ -32,9 +33,28 @@ async function cacheShell(cache, response, supportingResources = [], signal) {
     .filter(url => url.origin === base.origin && url.pathname.startsWith(base.pathname) && /\.(?:js|css)$/.test(url.pathname))
     .map(url => url.href);
   if (!resources.some(url => /\.js(?:\?|$)/.test(url))) throw new Error('App shell has no script');
+  const manifestResources = [];
+  const manifestResponse = await fetch(manifestUrl, { cache: 'no-cache', signal });
+  if (signal?.aborted) throw new Error('App shell update timed out');
+  if (manifestResponse.ok) {
+    const manifestType = (manifestResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (manifestType === 'application/json') {
+      const manifest = JSON.parse(await manifestResponse.text());
+      if (!manifest || !Array.isArray(manifest.assets)) throw new Error('Invalid app shell manifest');
+      for (const entry of manifest.assets) {
+        if (typeof entry !== 'string') throw new Error('Invalid app shell manifest');
+        const url = new URL(entry, base);
+        if (url.origin === base.origin && url.pathname.startsWith(base.pathname) && /\.(?:js|css)$/.test(url.pathname)) {
+          manifestResources.push(url.href);
+        }
+      }
+    }
+  } else if (manifestResponse.status !== 404) {
+    throw new Error('App shell manifest unavailable');
+  }
   // SPA hosts may answer a missing hashed asset with their HTML fallback and
   // status 200. Do not commit a shell until each asset is actually usable.
-  const staged = await Promise.all([...new Set([...resources, ...supportingResources])].map(async url => {
+  const staged = await Promise.all([...new Set([...resources, ...manifestResources, ...supportingResources])].map(async url => {
     const asset = await fetch(url, { signal });
     if (!asset.ok || !isUsableShellResource(url, asset)) throw new Error('App shell asset unavailable or invalid');
     // Fetch resolves at headers. Drain the body now so connection slots can

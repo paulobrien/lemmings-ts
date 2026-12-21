@@ -112,7 +112,7 @@ import { importBundledWindowsGame } from '@/game/resources/file/bundled-windows-
 import { hasWindowsGraphics, hasStandaloneWindowsGraphics } from '@/game/resources/file/windows-graphics-store';
 import { hasWindowsGame } from '@/game/resources/file/windows-game-store';
 import { allowBundledWindowsOnReload, clearWindowsFiles, importWindowsFiles } from '@/game/resources/file/windows-file-import';
-import { GameFactory } from '@/game/game-factory';
+import { loadGameConfig } from '@/game/game-config-loader';
 import { GameTypes } from '@/game/game-types';
 import { readGameMode, readGameModePreference, writeGameMode, type GameMode } from '@/game/game-mode';
 import { exportProgressBackup, readLastLevel, readProgress, restoreProgressBackup, suggestNextLevel } from '@/game/progress';
@@ -258,7 +258,7 @@ watch([gameMode, windowsReady, dosReady], async ([mode, hasWindows, hasDos]) => 
   const generation = ++groupRequest;
   if (mode === 'windows' && !hasWindows) { groups.value = []; return; }
   try {
-    const config = await new GameFactory(`${import.meta.env.BASE_URL}data`, mode).getConfig(GameTypes.LEMMINGS);
+    const config = await loadGameConfig(`${import.meta.env.BASE_URL}data`, GameTypes.LEMMINGS, mode);
     if (disposed || generation !== groupRequest) return;
     groups.value = config ? config.level.groups.map((name, index) => ({ name, count: config.level.getGroupLength(index) })) : [];
     progress.value = readProgress(mode);

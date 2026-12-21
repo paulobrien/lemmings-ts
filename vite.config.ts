@@ -9,6 +9,19 @@ export default defineConfig({
     configResolved(config) {
       if (config.publicDir) verifyPublicData(config.publicDir)
     }
+  }, {
+    name: 'emit-asset-manifest',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const assets = Object.keys(bundle)
+        .filter(fileName => /\.(?:js|css)$/.test(fileName))
+        .sort()
+      this.emitFile({
+        type: 'asset',
+        fileName: 'asset-manifest.json',
+        source: `${JSON.stringify({ assets }, null, 2)}\n`,
+      })
+    }
   }],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) }

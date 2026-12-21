@@ -46,9 +46,7 @@ vi.mock('@/game/resources/file/windows-file-import', () => ({
   },
   clearWindowsFiles: async () => { await mock.clearVoices(); await mock.clearGraphics(); await mock.clearWindowsGame(); },
 }));
-vi.mock('@/game/game-factory', () => ({ GameFactory: vi.fn(function () {
-  return { getConfig: async () => ({ level: { groups: ['Fun'], getGroupLength: () => 30 } }) };
-}) }));
+vi.mock('@/game/game-config-loader', () => ({ loadGameConfig: vi.fn(async () => ({ level: { groups: ['Fun'], getGroupLength: () => 30 } })) }));
 vi.mock('@/game/resources/home-artwork', () => ({ loadHomeArtwork: mock.homeArtwork, loadWindowsHomeArtwork: mock.windowsHomeArtwork, paintHomeArtwork: mock.paintArtwork }));
 vi.mock('@/offline-readiness', async () => {
   const { ref } = await import('vue');

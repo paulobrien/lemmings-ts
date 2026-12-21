@@ -8,6 +8,29 @@ test('reports when the app shell is ready offline', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'The app shell is ready offline. Add your game files to play.' })).toBeVisible()
 })
 
+test('loads lazy /game/1 route offline after home screen reports ready without eager chunk downloads', async ({ page, context }) => {
+  const initialScripts: string[] = []
+  const pageErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  page.on('request', req => {
+    if (req.resourceType() === 'script') initialScripts.push(new URL(req.url()).pathname)
+  })
+  await page.goto('/')
+  await expect(page.getByRole('status').filter({ hasText: 'The app shell is ready offline.' })).toBeVisible()
+  // Only the entry script should be requested by the document on cold visit to /
+  expect(initialScripts.some(path => /game-view|windows-midi-player|tested-solutions|audio-player|browser-/.test(path))).toBe(false)
+
+  await context.setOffline(true)
+  try {
+    await page.goto('/game/1')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Level selection' })).toBeVisible()
+    expect(pageErrors).toEqual([])
+  } finally {
+    await context.setOffline(false)
+  }
+})
+
 test('reports when offline preparation fails', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator.serviceWorker, 'register', { value: () => Promise.reject(new Error('unavailable')) })

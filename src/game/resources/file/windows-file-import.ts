@@ -1,5 +1,4 @@
 import { createWindowsMaskProvider } from '../windows-mask-provider';
-import { unzipSync } from 'fflate';
 import { openGameDatabase, ORIGINAL_STORE, WINDOWS_GAME_STORE, WINDOWS_GRAPHICS_STORE, transactionDone } from './game-file-database';
 import { prepareWindowsAudio, VOICE_AUTO_IMPORT_DISABLED } from './game-file-store';
 import { prepareWindowsGame, REMOVED as GAME_REMOVED } from './windows-game-store';
@@ -26,6 +25,7 @@ async function expandSelection(input: FileList | readonly File[]): Promise<{ fil
   let total = 0;
   let validationError: Error | undefined;
   try {
+    const { unzipSync } = await import('fflate');
     const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()), { filter: entry => {
       const name = entry.name.split(/[\\/]/).pop()?.toUpperCase() ?? '';
       if (!recognized.has(name)) return false;

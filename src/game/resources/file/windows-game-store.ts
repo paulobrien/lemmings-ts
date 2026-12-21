@@ -1,5 +1,4 @@
 import { openGameDatabase as openDatabase, transactionDone, WINDOWS_GAME_STORE } from './game-file-database';
-import { unzipSync } from 'fflate';
 import { WINDOWS_GAME_FILES, WINDOWS_GROUND_FILES, WINDOWS_LEVEL_FILES } from './windows-game-names';
 import { readWindowsGameIso } from './windows-iso';
 import { parseWindowsLevelDatabase } from '../windows-level-database';
@@ -24,6 +23,7 @@ export async function prepareWindowsGame(input: FileList | readonly File[]): Pro
     let total = 0;
     let validationError: Error | undefined;
     try {
+      const { unzipSync } = await import('fflate');
       const entries = unzipSync(new Uint8Array(await zip[0].arrayBuffer()), { filter: entry => {
         const name = entry.name.split(/[\\/]/).pop()?.toUpperCase() ?? '';
         if (!allowed.has(name)) return false;

@@ -102,17 +102,18 @@
       <p class="interaction-notice" role="status" aria-live="polite">{{ assignmentMessage }}</p>
     </section>
 
-    <section v-if="hints.length && !loading && !error" class="hints" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Hints">
-      <button v-if="visibleHintCount < hints.length" type="button" @click="visibleHintCount++">{{ visibleHintCount ? 'Another hint' : 'Show a hint' }}</button>
+    <section v-if="hasSolution && hintCompatibility === 'verified' && !loading && !error" class="hints" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Hints">
+      <button v-if="!visibleHintCount || visibleHintCount < hints.length" type="button" :disabled="hintsLoading" @click="showNextHint">{{ visibleHintCount ? 'Another hint' : hintsLoading ? 'Loading hints…' : 'Show a hint' }}</button>
       <button v-if="visibleHintCount" type="button" @click="hideHints">Hide hints</button>
       <ol v-if="visibleHintCount" aria-live="polite"><li v-for="hint in hints.slice(0, visibleHintCount)" :key="hint">{{ hint }}</li></ol>
+      <p v-if="hintsError" role="status">{{ hintsError }}</p>
       <button v-if="visibleHintCount && !exampleMove" type="button" :disabled="exampleBusy" @click="showExample">{{ exampleBusy ? 'Finding example…' : 'Show example first move' }}</button>
       <button v-if="exampleMove" type="button" @click="clearExample">Hide example</button>
       <p v-if="exampleMove" role="status">Tested example, not live advice: use {{ exampleSkillName }} near the highlighted spot when the timer shows about {{ exampleClock }}.</p>
       <p v-else-if="exampleError" role="status">{{ exampleError }}</p>
     </section>
-    <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'different'" class="hint">Hints were verified for a different {{ gameMode === 'windows' ? 'Windows' : 'DOS' }} data set. You can still play this level.</p>
-    <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'unavailable'" class="hint">Hint compatibility could not be checked. You can still play this level.</p>
+    <p v-else-if="hasSolution && !loading && !error && hintCompatibility === 'different'" class="hint">Hints were verified for a different {{ gameMode === 'windows' ? 'Windows' : 'DOS' }} data set. You can still play this level.</p>
+    <p v-else-if="hasSolution && !loading && !error && hintCompatibility === 'unavailable'" class="hint">Hint compatibility could not be checked. You can still play this level.</p>
     </div>
     </section>
 

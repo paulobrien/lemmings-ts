@@ -220,4 +220,36 @@ describe('offline shell updates', () => {
         app.network.set(origin, new Response(newHtml));
         expect(await (await app.request(origin)).text()).toBe(newHtml);
     });
+
+    it('precaches lazy JS and CSS chunks listed in asset-manifest.json for offline use', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, new Response(JSON.stringify({
+            assets: ['assets/new.js', 'assets/new.css', 'assets/game-view.js', 'assets/game-view.css'],
+        }), { headers: { 'Content-Type': 'application/json' } }));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        app.network.set(`${origin}assets/game-view.js`, new Response('lazy-game', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/game-view.css`, new Response('lazy-css', { headers: { 'Content-Type': 'text/css' } }));
+        const paths = ['data/config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+        for (const path of paths) app.network.set(`${origin}${path}`, new Response(`new ${path}`));
+        await app.install();
+        app.goOffline();
+        expect(await (await app.request(`${origin}assets/game-view.js`, 'cors')).text()).toBe('lazy-game');
+        expect(await (await app.request(`${origin}assets/game-view.css`, 'cors')).text()).toBe('lazy-css');
+    });
+
+    it('keeps the previous shell when a lazy chunk listed in asset-manifest.json is unavailable', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, new Response(JSON.stringify({
+            assets: ['assets/new.js', 'assets/new.css', 'assets/game-view.js'],
+        }), { headers: { 'Content-Type': 'application/json' } }));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        app.network.set(`${origin}assets/game-view.js`, new Response('<html>SPA fallback</html>', { headers: { 'Content-Type': 'text/html' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
+        expect(app.entries.has(`${origin}assets/game-view.js`)).toBe(false);
+    });
 });

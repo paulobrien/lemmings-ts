@@ -8,7 +8,7 @@ import { Level } from './resources/level';
 import { LevelLoader } from './resources/level-loader';
 import { MaskProvider } from './resources/mask-provider';
 import { SkillPanelSprites } from './resources/skill-panel-sprites';
-import { AudioPlayer } from './resources/sound/audio-player';
+import type { AudioPlayer } from './resources/sound/audio-player';
 import { SoundImageManager } from './resources/sound/sound-image-manager';
 import { SoundImagePlayer } from './resources/sound/sound-image-player';
 import { getWindowsGameFile } from './resources/file/windows-game-store';
@@ -148,11 +148,15 @@ export class GameResources {
     public async getMusicPlayer(songIndex: number): Promise<AudioPlayer> {
         this.stopMusic();
 
-        const soundImage = await this.initSoundImage();
+        const [soundImage, { AudioPlayer }] = await Promise.all([
+            this.initSoundImage(),
+            import('./resources/sound/audio-player'),
+        ]);
         /// get track
         const adlibSrc: SoundImagePlayer = soundImage.getMusicTrack(songIndex);
 
         /// play
+        this.stopMusic();
         this.musicPlayer = new AudioPlayer(adlibSrc);
 
         return this.musicPlayer;
@@ -174,12 +178,16 @@ export class GameResources {
 
         this.stopSound();
 
-        const soundImage = await this.initSoundImage();
+        const [soundImage, { AudioPlayer }] = await Promise.all([
+            this.initSoundImage(),
+            import('./resources/sound/audio-player'),
+        ]);
 
         /// get track
         const adlibSrc: SoundImagePlayer = soundImage.getSoundTrack(soundIndex);
 
         /// play
+        this.stopSound();
         this.soundPlayer = new AudioPlayer(adlibSrc);
 
         /// return

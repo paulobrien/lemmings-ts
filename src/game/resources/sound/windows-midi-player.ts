@@ -15,6 +15,7 @@ export type WindowsMidiFileName = typeof WINDOWS_MIDI_TRACKS[number];
 
 interface MidiSynth {
     getAudioContext(): AudioContext;
+    setAudioContext?(actx: AudioContext, dest?: AudioNode): void;
     setLoop(loop: number): void;
     loadMIDI(data: ArrayBuffer): void;
     playMIDI(): void;
@@ -25,8 +26,22 @@ interface MidiSynth {
 // instance for the app rather than leaking a scheduler for every level.
 let sharedSynth: MidiSynth | null = null;
 let owner: WindowsMidiPlayer | null = null;
-function shared(): MidiSynth {
-    return sharedSynth ?? (sharedSynth = new TinySynth({ quality: 1, useReverb: 0, voices: 32 }));
+function shared(primedContext?: AudioContext): MidiSynth {
+    if (sharedSynth) {
+        if (primedContext) void primedContext.close().catch(() => {});
+        return sharedSynth;
+    }
+    const synth: MidiSynth = new TinySynth({ quality: 1, useReverb: 0, voices: 32 });
+    if (primedContext) {
+        if (typeof synth.setAudioContext === 'function') {
+            const previous = synth.getAudioContext();
+            synth.setAudioContext(primedContext);
+            if (previous && previous !== primedContext) void previous.close().catch(() => {});
+        } else {
+            void primedContext.close().catch(() => {});
+        }
+    }
+    return (sharedSynth = synth);
 }
 
 /** Local Windows MIDI playback using a synthesized General MIDI approximation. */
@@ -35,12 +50,17 @@ export class WindowsMidiPlayer {
     private loaded = false;
     private generation = 0;
 
-    constructor(private readonly load: () => Promise<ArrayBuffer | null>, private readonly acquire: () => MidiSynth = shared) {}
+    constructor(private readonly load: () => Promise<ArrayBuffer | null>, private readonly acquire: (primedContext?: AudioContext) => MidiSynth = shared) {}
 
     /** Call directly from a user gesture to unlock audio on mobile browsers. */
-    public prime(): boolean {
+    public prime(primedContext?: AudioContext): boolean {
         try {
-            const synth = this.synth ?? (this.synth = this.acquire());
+            let synth = this.synth;
+            if (!synth) {
+                synth = this.synth = this.acquire(primedContext);
+            } else if (primedContext) {
+                void primedContext.close().catch(() => {});
+            }
             if (owner !== this) {
                 if (owner) synth.stopMIDI();
                 owner = this;
@@ -50,6 +70,7 @@ export class WindowsMidiPlayer {
             if (context.state === 'suspended') void context.resume().catch(() => {});
             return context.state !== 'closed';
         } catch {
+            if (primedContext) void primedContext.close().catch(() => {});
             return false;
         }
     }

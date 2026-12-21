@@ -1,5 +1,4 @@
 import { openGameDatabase as openDatabase, transactionDone, WINDOWS_GRAPHICS_STORE } from './game-file-database';
-import { unzipSync } from 'fflate';
 import { decodeWindowsPalette, decodeWindowsSprites } from '../windows-graphics';
 import { decodeWindowsBmp } from '../windows-bmp';
 import { createWindowsMaskProvider } from '../windows-mask-provider';
@@ -28,6 +27,7 @@ export async function prepareWindowsGraphics(input: FileList | readonly File[]):
     const seen = new Set<string>();
     let validationError: Error | undefined;
     try {
+      const { unzipSync } = await import('fflate');
       const entries = unzipSync(new Uint8Array(await archives[0].arrayBuffer()), { filter: entry => {
         const name = entry.name.split(/[\\/]/).pop()?.toUpperCase() ?? '';
         if (!allowed.has(name)) return false;

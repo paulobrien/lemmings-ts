@@ -11,10 +11,9 @@ import { CommandNuke } from '@/game/game-play/commands/command-nuke';
 import { CommandSelectSkill } from '@/game/game-play/commands/command-select-skill';
 import { SkillTypes } from '@/game/game-play/skill-types';
 import { readSettings, recordCompletion, rememberLevel, saveSettings } from '@/game/progress';
-import { getTestedSolution } from '@/game/solutions/tested-solutions';
-import { getWindowsTestedSolution } from '@/game/solutions/windows-tested-solutions';
+import type { TestedSolution } from '@/game/solutions/tested-solutions';
 import { verifyHintData, verifyWindowsHintData, type HintCompatibility } from '@/game/solutions/hint-compatibility';
-import { getExampleFirstMove, type ExampleFirstMove } from '@/game/solutions/example-first-move';
+import type { ExampleFirstMove } from '@/game/solutions/example-first-move';
 import { Position2D } from '@/game/utilities/position2d';
 import { Level } from '@/game/resources/level';
 import { prepareWindowsTerrain } from '@/game/resources/prepare-windows-terrain';
@@ -22,10 +21,9 @@ import { prepareWindowsSprites } from '@/game/resources/prepare-windows-sprites'
 import { prepareWindowsObjects } from '@/game/resources/prepare-windows-objects';
 import { prepareWindowsPanel } from '@/game/resources/windows-panel';
 import { prepareWindowsLevelPreview, renderWindowsLevelPreview } from '@/game/view/windows-level-preview';
-import { AudioPlayer } from '@/game/resources/sound/audio-player';
+import type { AudioPlayer } from '@/game/resources/sound/audio-player';
 import { SoundEffectsPlayer } from '@/game/resources/sound/sound-effects-player';
 import { VoiceEffectsPlayer } from '@/game/resources/sound/voice-effects-player';
-import { WindowsMidiPlayer, WINDOWS_MIDI_TRACKS } from '@/game/resources/sound/windows-midi-player';
 import { getWindowsAudioFile } from '@/game/resources/file/game-file-store';
 import { readGameMode } from '@/game/game-mode';
 import { Stage } from '@/game/view/stage';
@@ -45,6 +43,20 @@ const skillButtons = [
 function readLevelIndex(value: unknown): number {
     const index = Number(value);
     return Number.isSafeInteger(index) && index >= 0 ? index : 0;
+}
+
+const WINDOWS_SOLUTION_GROUP_LENGTHS = [28, 28, 29, 29] as const;
+
+function hasVerifiedSolution(gameType: GameTypes, mode: string, groupIndex: number, levelIndex: number): boolean {
+    if (gameType !== GameTypes.LEMMINGS) return false;
+    if (!Number.isInteger(groupIndex) || !Number.isInteger(levelIndex) || groupIndex < 0 || levelIndex < 0) return false;
+    if (mode === 'windows') return groupIndex < WINDOWS_SOLUTION_GROUP_LENGTHS.length && levelIndex < WINDOWS_SOLUTION_GROUP_LENGTHS[groupIndex];
+    return groupIndex < 4 && levelIndex < 30;
+}
+
+let windowsMidiModule: typeof import('@/game/resources/sound/windows-midi-player') | null = null;
+async function loadWindowsMidiModule() {
+    return windowsMidiModule ?? (windowsMidiModule = await import('@/game/resources/sound/windows-midi-player'));
 }
 
 export default defineComponent({
@@ -136,6 +148,9 @@ export default defineComponent({
         const keyboardMessage = ref('');
         const resultMessage = ref('');
         const visibleHintCount = ref(0);
+        const hintsLoading = ref(false);
+        const hintsError = ref('');
+        const loadedSolution = ref<TestedSolution | undefined>(undefined);
         const hintCompatibility = ref<HintCompatibility | 'checking'>('checking');
         const exampleMove = ref<ExampleFirstMove | null>(null);
         const exampleBusy = ref(false);
@@ -200,6 +215,7 @@ export default defineComponent({
         }
         let keyboardTargeting: KeyboardTargeting | null = null;
         let music: Pick<AudioPlayer, 'play' | 'suspend' | 'stop'> | null = null;
+        let musicIsWindowsMidi = false;
         let effects: SoundEffectsPlayer | null = null;
         const windowsEffects = new VoiceEffectsPlayer(async name => {
             const data = await getWindowsAudioFile(name);
@@ -209,15 +225,13 @@ export default defineComponent({
         let disposed = false;
         let loadGeneration = 0;
         let musicGeneration = 0;
+        let hintGeneration = 0;
         let exampleGeneration = 0;
 
         const title = computed(() => level.value?.name || 'Loading level');
         const canPlay = computed(() => !!level.value && !loading.value && !error.value);
-        const testedSolution = computed(() => gameType.value !== GameTypes.LEMMINGS ? undefined :
-            gameMode.value === 'windows' ? getWindowsTestedSolution(groupIndex.value, levelIndex.value) :
-                getTestedSolution(groupIndex.value, levelIndex.value));
-        const availableHints = computed(() => testedSolution.value?.hints ?? []);
-        const hints = computed(() => hintCompatibility.value === 'verified' ? availableHints.value : []);
+        const hasSolution = computed(() => hasVerifiedSolution(gameType.value, gameMode.value, groupIndex.value, levelIndex.value));
+        const hints = computed(() => hintCompatibility.value === 'verified' ? (loadedSolution.value?.hints ?? []) : []);
         const exampleSkillName = computed(() => skillButtons.find(skill => skill.type === exampleMove.value?.skill)?.name || 'skill');
         const exampleClock = computed(() => {
             if (!exampleMove.value || !level.value) return '';
@@ -234,8 +248,44 @@ export default defineComponent({
         }
 
         function hideHints() {
+            ++hintGeneration;
+            hintsLoading.value = false;
+            hintsError.value = '';
             visibleHintCount.value = 0;
             clearExample();
+        }
+
+        async function loadTestedSolution(): Promise<TestedSolution | undefined> {
+            if (loadedSolution.value) return loadedSolution.value;
+            if (!hasSolution.value) return undefined;
+            const solution = gameMode.value === 'windows'
+                ? (await import('@/game/solutions/windows-tested-solutions')).getWindowsTestedSolution(groupIndex.value, levelIndex.value)
+                : (await import('@/game/solutions/tested-solutions')).getTestedSolution(groupIndex.value, levelIndex.value);
+            return solution;
+        }
+
+        async function showNextHint() {
+            if (hintCompatibility.value !== 'verified' || !hasSolution.value || hintsLoading.value) return;
+            if (loadedSolution.value) {
+                if (visibleHintCount.value < loadedSolution.value.hints.length) visibleHintCount.value++;
+                return;
+            }
+            const generation = ++hintGeneration;
+            const levelGeneration = loadGeneration;
+            hintsLoading.value = true;
+            hintsError.value = '';
+            try {
+                const solution = await loadTestedSolution();
+                if (disposed || generation !== hintGeneration || levelGeneration !== loadGeneration) return;
+                loadedSolution.value = solution;
+                if (solution?.hints.length) visibleHintCount.value = 1;
+            } catch {
+                if (!disposed && generation === hintGeneration && levelGeneration === loadGeneration) {
+                    hintsError.value = 'Could not load hints. Please try again.';
+                }
+            } finally {
+                if (generation === hintGeneration) hintsLoading.value = false;
+            }
         }
 
         async function showExample() {
@@ -245,7 +295,12 @@ export default defineComponent({
             exampleBusy.value = true;
             exampleError.value = '';
             try {
-                const move = await getExampleFirstMove(factory, groupIndex.value, levelIndex.value, testedSolution.value);
+                const [{ getExampleFirstMove }, solution] = await Promise.all([
+                    import('@/game/solutions/example-first-move'),
+                    loadTestedSolution(),
+                ]);
+                if (disposed || generation !== exampleGeneration || levelGeneration !== loadGeneration) return;
+                const move = await getExampleFirstMove(factory, groupIndex.value, levelIndex.value, solution);
                 if (disposed || generation !== exampleGeneration || levelGeneration !== loadGeneration) return;
                 if (!move) { exampleError.value = 'No visual example is available for this level.'; return; }
                 exampleMove.value = move;
@@ -261,12 +316,13 @@ export default defineComponent({
             musicGeneration++;
             music?.stop();
             music = null;
+            musicIsWindowsMidi = false;
         }
 
         function suspendMusic() {
             // Invalidate an in-flight MIDI start without stopping a later
             // resume of the same player when that older request resolves.
-            if (music instanceof WindowsMidiPlayer) musicGeneration++;
+            if (musicIsWindowsMidi) musicGeneration++;
             music?.suspend();
         }
 
@@ -322,6 +378,7 @@ export default defineComponent({
             savedCount.value = 0;
             resultMessage.value = '';
             hideHints();
+            loadedSolution.value = undefined;
             hintCompatibility.value = 'checking';
             try {
                 const config = await factory.getConfig(requestedGame);
@@ -645,14 +702,32 @@ export default defineComponent({
             if (!resources || !musicEnabled.value) return;
             stopMusic();
             const generation = musicGeneration;
+            let primedContext: AudioContext | undefined;
             try {
                 if (gameMode.value === 'windows') {
-                    const name = WINDOWS_MIDI_TRACKS[levelIndex.value % WINDOWS_MIDI_TRACKS.length];
-                    const player = new WindowsMidiPlayer(async () => (await getWindowsAudioFile(name)) ?? null);
-                    player.prime();
+                    let midiMod = windowsMidiModule;
+                    if (!midiMod) {
+                        if (typeof AudioContext !== 'undefined') {
+                            try {
+                                primedContext = new AudioContext();
+                                if (primedContext.state === 'suspended') void primedContext.resume().catch(() => {});
+                            } catch { primedContext = undefined; }
+                        }
+                        midiMod = await loadWindowsMidiModule();
+                        if (disposed || !musicEnabled.value || generation !== musicGeneration) {
+                            if (primedContext) { void primedContext.close().catch(() => {}); primedContext = undefined; }
+                            return;
+                        }
+                    }
+                    const name = midiMod.WINDOWS_MIDI_TRACKS[levelIndex.value % midiMod.WINDOWS_MIDI_TRACKS.length];
+                    const player = new midiMod.WindowsMidiPlayer(async () => (await getWindowsAudioFile(name)) ?? null);
+                    const contextToAdopt = primedContext;
+                    primedContext = undefined;
+                    player.prime(contextToAdopt);
                     // Make pending playback visible to mute, pause and teardown
                     // before loading or decoding has a chance to finish.
                     music = player;
+                    musicIsWindowsMidi = true;
                     const played = await player.play();
                     if (disposed || !musicEnabled.value || generation !== musicGeneration) {
                         if (music !== player) player.stop();
@@ -664,14 +739,17 @@ export default defineComponent({
                     }
                     player.stop();
                     music = null;
+                    musicIsWindowsMidi = false;
                     return;
                 }
                 const player = await resources.getMusicPlayer(levelIndex.value % 20);
                 if (disposed || !musicEnabled.value || generation !== musicGeneration) { player.stop(); return; }
                 music = player;
+                musicIsWindowsMidi = false;
                 if (paused.value || document.hidden) music.suspend();
                 else music.play();
             } catch {
+                if (primedContext) { void primedContext.close().catch(() => {}); primedContext = undefined; }
                 if (generation === musicGeneration) {
                     musicEnabled.value = false;
                     noteSaveResult(saveSettings({ speed: speed.value, musicEnabled: false, soundEnabled: soundEnabled.value }));
@@ -681,13 +759,14 @@ export default defineComponent({
 
         function resumeMusic() {
             const current = music;
-            if (!(current instanceof WindowsMidiPlayer)) { current?.play(); return; }
+            if (!musicIsWindowsMidi || !current) { current?.play(); return; }
             const generation = musicGeneration;
-            void current.play().then(async played => {
+            void (current.play() as unknown as Promise<boolean>).then(async played => {
                 if (played || disposed || !musicEnabled.value || paused.value || document.hidden ||
                     generation !== musicGeneration || music !== current || !resources) return;
                 current.stop();
                 music = null;
+                musicIsWindowsMidi = false;
 
             });
         }
@@ -826,7 +905,7 @@ export default defineComponent({
 
         return { gameScreen, fullscreenEnterButton, startControl, gameCanvas, beginCanvasGesture, finishCanvasGesture, cancelCanvasGesture, loseCanvasCapture, finishCanvasGestureFromClick, gameMode, nativeWindowsPanel, deferFullscreenControls, graphicsError, graphicsNotice, windowsSkillIcons, pauseControl, pauseHeading, fullscreenActive, fullscreenControlsOpen, fullscreenMode, toggleFullscreen,
             level, levelIndex, groupName, groupLevelCount, title, error, loading, playing, paused,
-            finished, levelSucceeded, nextLevelAvailable, savedCount, saveWarning, assignmentMessage, keyboardMessage, resultMessage, hints, availableHints, hintCompatibility, visibleHintCount, exampleMove, exampleBusy, exampleError, exampleSkillName, exampleClock, hideHints, showExample, clearExample, nukeArmed, nukeExecuted, selectedSkill, skillCounts, releaseRate, gameTime, speed,
+            finished, levelSucceeded, nextLevelAvailable, savedCount, saveWarning, assignmentMessage, keyboardMessage, resultMessage, hasSolution, hints, hintsLoading, hintsError, hintCompatibility, visibleHintCount, showNextHint, exampleMove, exampleBusy, exampleError, exampleSkillName, exampleClock, hideHints, showExample, clearExample, nukeArmed, nukeExecuted, selectedSkill, skillCounts, releaseRate, gameTime, speed,
             musicEnabled, soundEnabled, skillButtons, canPlay, start, openPauseMenu, resumeFromMenu, restartFromMenu, selectSkill, changeReleaseRate,
             setSpeed, onSpeedChange, toggleMusic, toggleSound, windowsIconAnimationsEnabled, toggleWindowsIconAnimations, zoom, zoomChanged, resetZoom, panLevel, changeLevel, loadLevel, confirmNuke, cancelNuke };
     },

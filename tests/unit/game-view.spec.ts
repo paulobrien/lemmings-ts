@@ -90,6 +90,7 @@ vi.mock('@/game/game-factory', () => ({ GameFactory: vi.fn(function () {
 }) }));
 
 async function flushPromises() {
+    await vi.dynamicImportSettled();
     for (let index = 0; index < 8; index++) await Promise.resolve();
     await nextTick();
 }
@@ -943,7 +944,7 @@ describe('game view lifecycle', () => {
         await flushPromises();
         expect(wrapper.container.textContent).not.toContain('Look for a place to dig');
         button(wrapper.container, 'Show a hint').click();
-        await nextTick();
+        await flushPromises();
         expect(wrapper.container.textContent).toContain('Look for a place to dig');
         expect(wrapper.container.textContent).not.toContain('Make the first lemming');
         button(wrapper.container, 'Another hint').click();
@@ -985,7 +986,7 @@ describe('game view lifecycle', () => {
 
         mock.verifyWindowsHints.mockResolvedValue('verified');
         const second = mountView(); await flushPromises();
-        button(second.container, 'Show a hint').click(); await nextTick();
+        button(second.container, 'Show a hint').click(); await flushPromises();
         button(second.container, 'Show example first move').click(); await flushPromises();
         expect(mock.exampleMove).toHaveBeenCalledWith(expect.anything(), 0, 0,
             expect.objectContaining({ groupIndex: 0, levelIndex: 0, replay: expect.any(String) }));
@@ -996,7 +997,7 @@ describe('game view lifecycle', () => {
         const wrapper = mountView();
         await flushPromises();
         button(wrapper.container, 'Show a hint').click();
-        await nextTick();
+        await flushPromises();
         button(wrapper.container, 'Show example first move').click();
         await flushPromises();
         expect(wrapper.container.textContent).toContain('Tested example, not live advice: use Dig near the highlighted spot when the timer shows about 4-55.');
@@ -1014,9 +1015,9 @@ describe('game view lifecycle', () => {
         const wrapper = mountView();
         await flushPromises();
         button(wrapper.container, 'Show a hint').click();
-        await nextTick();
+        await flushPromises();
         button(wrapper.container, 'Show example first move').click();
-        await nextTick();
+        await flushPromises();
         button(wrapper.container, 'Hide hints').click();
         finish({ x: 100, y: 60, skill: 8, gameSeconds: 5 });
         await flushPromises();

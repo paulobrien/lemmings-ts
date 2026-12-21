@@ -1,4 +1,4 @@
-import { AudioPlayer } from './audio-player';
+import type { AudioPlayer } from './audio-player';
 import { SoundImagePlayer } from './sound-image-player';
 import { SpeakerEffectsPlayer } from './speaker-effects-player';
 
@@ -9,7 +9,10 @@ export class SoundEffectsPlayer {
 
     constructor(
         private readonly load: (index: number) => Promise<SoundImagePlayer>,
-        private readonly create: (track: SoundImagePlayer) => AudioPlayer = track => new AudioPlayer(track, true),
+        private readonly create: (track: SoundImagePlayer) => AudioPlayer | Promise<AudioPlayer> = async track => {
+            const { AudioPlayer } = await import('./audio-player');
+            return new AudioPlayer(track, true);
+        },
         private readonly speaker: SpeakerEffectsPlayer = new SpeakerEffectsPlayer(),
     ) {}
 
@@ -27,7 +30,12 @@ export class SoundEffectsPlayer {
                 this.player.setTrack(track);
                 this.player.play();
             } else {
-                this.player = this.create(track);
+                const created = await this.create(track);
+                if (generation !== this.generation) {
+                    created.stop();
+                    return;
+                }
+                this.player = created;
             }
         } catch {
             // Effects are optional; unavailable audio must not interrupt play.
