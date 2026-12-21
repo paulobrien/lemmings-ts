@@ -10,6 +10,7 @@ import { SkillTypes } from '../game-play/skill-types';
 import { SkillPanelSprites } from '../resources/skill-panel-sprites';
 import { DisplayImage } from './display-image';
 import { Frame } from '../resources/frame';
+import type { Level } from '../resources/level';
 import { GameStateTypes } from '../game-state-types';
 import { minimapToWorld, worldToMinimap, type MinimapProjection } from './minimap-projection';
 
@@ -30,6 +31,12 @@ export class GameGui {
     private minimapNavigationHandler: ((x: number, y: number) => void) | null = null;
     private minimapDragging = false;
     private minimapTerrain: Uint8Array | null = null;
+    private minimapLevel: Level | null = null;
+    private minimapTerrainRevision: number | null = null;
+    private minimapWidth = 0;
+    private minimapHeight = 0;
+    private minimapScaleX = 0;
+    private minimapScaleY = 0;
     /** Game ticks since the terrain was last sampled. */
     private minimapTerrainAge = MINIMAP_TERRAIN_REFRESH_TICKS;
 
@@ -397,13 +404,56 @@ export class GameGui {
         const { projection, mapWidth, mapHeight } = this.dosMinimapGeometry();
         const { originX, originY, scaleX, scaleY } = projection;
 
-        if (!this.minimapTerrain || this.minimapTerrain.length !== mapWidth * mapHeight || this.minimapTerrainAge >= MINIMAP_TERRAIN_REFRESH_TICKS) {
-            this.minimapTerrain = this.sampleMinimapTerrain(mapWidth, mapHeight, scaleX, scaleY);
+        const cellCount = mapWidth * mapHeight;
+        let terrain = this.minimapTerrain;
+        const sameLevel = this.minimapLevel === level;
+        const sameGeometry = terrain !== null &&
+            terrain.length === cellCount &&
+            this.minimapWidth === mapWidth &&
+            this.minimapHeight === mapHeight &&
+            this.minimapScaleX === scaleX &&
+            this.minimapScaleY === scaleY;
+
+        if (!terrain || !sameLevel || !sameGeometry) {
+            if (!terrain || terrain.length !== cellCount) {
+                terrain = new Uint8Array(cellCount);
+                this.minimapTerrain = terrain;
+            }
+            this.sampleMinimapTerrainRegion(terrain, mapWidth, scaleX, scaleY, 0, 0, mapWidth - 1, mapHeight - 1);
+            this.minimapLevel = level;
+            this.minimapWidth = mapWidth;
+            this.minimapHeight = mapHeight;
+            this.minimapScaleX = scaleX;
+            this.minimapScaleY = scaleY;
             this.minimapTerrainAge = 0;
+            this.minimapTerrainRevision = typeof level.getTerrainRevision === 'function' ? level.getTerrainRevision() : null;
+            if (typeof level.consumeTerrainDirtyBounds === 'function') {
+                level.consumeTerrainDirtyBounds();
+            }
+        } else if (this.minimapTerrainAge >= MINIMAP_TERRAIN_REFRESH_TICKS) {
+            this.minimapTerrainAge = 0;
+            const revision = typeof level.getTerrainRevision === 'function' ? level.getTerrainRevision() : null;
+            if (revision === null) {
+                this.sampleMinimapTerrainRegion(terrain, mapWidth, scaleX, scaleY, 0, 0, mapWidth - 1, mapHeight - 1);
+                this.minimapTerrainRevision = null;
+            } else if (revision !== this.minimapTerrainRevision) {
+                const dirty = typeof level.consumeTerrainDirtyBounds === 'function' ? level.consumeTerrainDirtyBounds() : null;
+                if (dirty) {
+                    const minCellX = Math.max(0, Math.floor(dirty.minX / scaleX));
+                    const maxCellX = Math.min(mapWidth - 1, Math.floor(dirty.maxX / scaleX));
+                    const minCellY = Math.max(0, Math.floor(dirty.minY / scaleY));
+                    const maxCellY = Math.min(mapHeight - 1, Math.floor(dirty.maxY / scaleY));
+                    if (minCellX <= maxCellX && minCellY <= maxCellY) {
+                        this.sampleMinimapTerrainRegion(terrain, mapWidth, scaleX, scaleY, minCellX, minCellY, maxCellX, maxCellY);
+                    }
+                } else {
+                    this.sampleMinimapTerrainRegion(terrain, mapWidth, scaleX, scaleY, 0, 0, mapWidth - 1, mapHeight - 1);
+                }
+                this.minimapTerrainRevision = revision;
+            }
         }
 
         display.fillRect(DOS_MINIMAP.x, DOS_MINIMAP.y, DOS_MINIMAP.width, DOS_MINIMAP.height, 0, 0, 0);
-        const terrain = this.minimapTerrain;
         for (let y = 0; y < mapHeight; y++) {
             for (let x = 0; x < mapWidth; x++) {
                 if (terrain[y * mapWidth + x]) display.setPixel(originX + x, originY + y, ...MINIMAP_TERRAIN_RGB);
@@ -430,13 +480,24 @@ export class GameGui {
     }
 
     /** One byte per minimap cell: 1 when any level pixel in that cell is ground. */
-    private sampleMinimapTerrain(mapWidth: number, mapHeight: number, scaleX: number, scaleY: number): Uint8Array {
+    private sampleMinimapTerrainRegion(
+        terrain: Uint8Array,
+        mapWidth: number,
+        scaleX: number,
+        scaleY: number,
+        minCellX: number,
+        minCellY: number,
+        maxCellX: number,
+        maxCellY: number,
+    ): void {
         const level = this.game.level;
-        const terrain = new Uint8Array(mapWidth * mapHeight);
-        for (let my = 0; my < mapHeight; my++) {
-            for (let mx = 0; mx < mapWidth; mx++) {
-                const left = mx * scaleX, top = my * scaleY;
-                const right = Math.min(level.width, left + scaleX), bottom = Math.min(level.height, top + scaleY);
+        for (let my = minCellY; my <= maxCellY; my++) {
+            const top = my * scaleY;
+            const bottom = Math.min(level.height, top + scaleY);
+            const rowOffset = my * mapWidth;
+            for (let mx = minCellX; mx <= maxCellX; mx++) {
+                const left = mx * scaleX;
+                const right = Math.min(level.width, left + scaleX);
                 let solid = false;
                 // Scan every pixel so single-pixel builder bricks, thin
                 // walls and terrain at cell edges remain visible. Stop as
@@ -446,10 +507,9 @@ export class GameGui {
                         if (level.hasGroundAt(x, y)) { solid = true; break; }
                     }
                 }
-                if (solid) terrain[my * mapWidth + mx] = 1;
+                terrain[rowOffset + mx] = solid ? 1 : 0;
             }
         }
-        return terrain;
     }
 
     /** Composite player-supplied 32×40 artwork onto native grey Windows buttons. */
