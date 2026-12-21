@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compositeNativeLayers } from '../../src/game/view/composite-native-layers';
+import { compositeNativeLayers, compositeNativeMinimap } from '../../src/game/view/composite-native-layers';
 
 describe('native layer composition', () => {
     it('preserves terrain behind transparent pixels and paints opaque sprites over it', () => {
@@ -87,5 +87,41 @@ describe('native layer composition', () => {
         compositeNativeLayers(background, foreground, output, { x: -2, y: -1, width: 3, height: 2 }, width);
         expect(Array.from(output.subarray(0, 4))).toEqual([10, 20, 30, 255]);
         expect(output[4]).toBe(99);
+    });
+
+    it('downsamples and composites background and foreground accurately for the minimap', () => {
+        const srcW = 8, srcH = 4, dstW = 4, dstH = 2;
+        const background = new Uint8ClampedArray(srcW * srcH * 4);
+        const foreground = new Uint8ClampedArray(srcW * srcH * 4);
+        for (let y = 0; y < srcH; y++) {
+            for (let x = 0; x < srcW; x++) {
+                const i = (y * srcW + x) * 4;
+                background[i] = (x * 20 + 10) & 255;
+                background[i + 1] = (y * 40 + 20) & 255;
+                background[i + 2] = 50;
+                background[i + 3] = 255;
+                if (x === 2 && y === 0) foreground.set([255, 0, 0, 255], i);
+                if (x === 4 && y === 2) foreground.set([0, 50, 100, 128], i);
+            }
+        }
+        const full = new Uint8ClampedArray(background.length);
+        compositeNativeLayers(background, foreground, full);
+
+        const minimap = new Uint8ClampedArray(dstW * dstH * 4);
+        compositeNativeMinimap(background, foreground, minimap, srcW, srcH, dstW, dstH);
+
+        for (let dy = 0; dy < dstH; dy++) {
+            const sy = Math.floor((dy * srcH) / dstH);
+            for (let dx = 0; dx < dstW; dx++) {
+                const sx = Math.floor((dx * srcW) / dstW);
+                const srcIdx = (sy * srcW + sx) * 4;
+                const dstIdx = (dy * dstW + dx) * 4;
+                expect(Array.from(minimap.subarray(dstIdx, dstIdx + 4)))
+                    .toEqual(Array.from(full.subarray(srcIdx, srcIdx + 4)));
+            }
+        }
+
+        expect(() => compositeNativeMinimap(background, foreground, new Uint8ClampedArray(4), srcW, srcH, dstW, dstH)).toThrow();
+        expect(() => compositeNativeMinimap(background, foreground, background, srcW, srcH, srcW, srcH)).toThrow();
     });
 });

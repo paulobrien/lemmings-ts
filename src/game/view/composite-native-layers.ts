@@ -129,3 +129,99 @@ export function compositeNativeLayers(background: Uint8ClampedArray, foreground:
         }
     }
 }
+
+/** Downsample and composite native RGBA foreground over background into a
+ * smaller minimap buffer using nearest-neighbor sampling, keeping the full
+ * level (terrain and animated objects) accurate without compositing all
+ * off-viewport pixels at full 2× resolution.
+ */
+export function compositeNativeMinimap(
+    background: Uint8ClampedArray,
+    foreground: Uint8ClampedArray,
+    output: Uint8ClampedArray,
+    srcWidth: number,
+    srcHeight: number,
+    dstWidth: number,
+    dstHeight: number,
+): void {
+    const srcPixels = srcWidth * srcHeight;
+    const dstPixels = dstWidth * dstHeight;
+    if (!Number.isInteger(srcWidth) || !Number.isInteger(srcHeight) || srcWidth <= 0 || srcHeight <= 0 ||
+        !Number.isInteger(dstWidth) || !Number.isInteger(dstHeight) || dstWidth <= 0 || dstHeight <= 0 ||
+        background.length !== srcPixels * 4 || foreground.length !== srcPixels * 4 ||
+        output.length !== dstPixels * 4 ||
+        output.buffer === background.buffer || output.buffer === foreground.buffer) {
+        throw new Error('Native minimap compositing buffers must be distinct and match their RGBA dimensions.');
+    }
+
+    const canUseUint32 = IS_LITTLE_ENDIAN &&
+        (background.byteOffset & 3) === 0 &&
+        (foreground.byteOffset & 3) === 0 &&
+        (output.byteOffset & 3) === 0;
+
+    if (canUseUint32) {
+        const bg32 = new Uint32Array(background.buffer, background.byteOffset, srcPixels);
+        const fg32 = new Uint32Array(foreground.buffer, foreground.byteOffset, srcPixels);
+        const out32 = new Uint32Array(output.buffer, output.byteOffset, dstPixels);
+
+        for (let dy = 0; dy < dstHeight; dy++) {
+            const srcRow = Math.floor((dy * srcHeight) / dstHeight) * srcWidth;
+            const dstRow = dy * dstWidth;
+            for (let dx = 0; dx < dstWidth; dx++) {
+                const sp = srcRow + Math.floor((dx * srcWidth) / dstWidth);
+                const dp = dstRow + dx;
+                const fgPixel = fg32[sp];
+                const alpha = fgPixel >>> 24;
+                if (alpha === 0) {
+                    out32[dp] = bg32[sp];
+                    continue;
+                }
+                if (alpha === 255) {
+                    out32[dp] = fgPixel;
+                    continue;
+                }
+                const srcIndex = sp << 2;
+                const dstIndex = dp << 2;
+                const backgroundAlpha = background[srcIndex + 3];
+                const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
+                const resultAlpha = alpha + backgroundWeight;
+                output[dstIndex] = (foreground[srcIndex] * alpha + background[srcIndex] * backgroundWeight) / resultAlpha;
+                output[dstIndex + 1] = (foreground[srcIndex + 1] * alpha + background[srcIndex + 1] * backgroundWeight) / resultAlpha;
+                output[dstIndex + 2] = (foreground[srcIndex + 2] * alpha + background[srcIndex + 2] * backgroundWeight) / resultAlpha;
+                output[dstIndex + 3] = resultAlpha;
+            }
+        }
+        return;
+    }
+
+    for (let dy = 0; dy < dstHeight; dy++) {
+        const srcRow = Math.floor((dy * srcHeight) / dstHeight) * srcWidth;
+        const dstRow = dy * dstWidth;
+        for (let dx = 0; dx < dstWidth; dx++) {
+            const srcIndex = (srcRow + Math.floor((dx * srcWidth) / dstWidth)) << 2;
+            const dstIndex = (dstRow + dx) << 2;
+            const alpha = foreground[srcIndex + 3];
+            if (alpha === 0) {
+                output[dstIndex] = background[srcIndex];
+                output[dstIndex + 1] = background[srcIndex + 1];
+                output[dstIndex + 2] = background[srcIndex + 2];
+                output[dstIndex + 3] = background[srcIndex + 3];
+                continue;
+            }
+            if (alpha === 255) {
+                output[dstIndex] = foreground[srcIndex];
+                output[dstIndex + 1] = foreground[srcIndex + 1];
+                output[dstIndex + 2] = foreground[srcIndex + 2];
+                output[dstIndex + 3] = 255;
+                continue;
+            }
+            const backgroundAlpha = background[srcIndex + 3];
+            const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
+            const resultAlpha = alpha + backgroundWeight;
+            output[dstIndex] = (foreground[srcIndex] * alpha + background[srcIndex] * backgroundWeight) / resultAlpha;
+            output[dstIndex + 1] = (foreground[srcIndex + 1] * alpha + background[srcIndex + 1] * backgroundWeight) / resultAlpha;
+            output[dstIndex + 2] = (foreground[srcIndex + 2] * alpha + background[srcIndex + 2] * backgroundWeight) / resultAlpha;
+            output[dstIndex + 3] = resultAlpha;
+        }
+    }
+}

@@ -3,7 +3,7 @@ import { EventHandler } from '../utilities/event-handler';
 import { DisplayImage } from './display-image';
 import { StageImageProperties } from './stage-image-properties';
 import { UserInputManager } from './user-input-manager';
-import { compositeNativeLayers, type CompositeRegion } from './composite-native-layers';
+import { compositeNativeLayers, compositeNativeMinimap, type CompositeRegion } from './composite-native-layers';
 import { minimapToWorld, worldToMinimap, type MinimapProjection } from './minimap-projection';
 
 /** Native Windows layout, in canvas pixels. DOS keeps its original geometry. */
@@ -41,6 +41,9 @@ export class Stage {
     private nativeCompositedRect: CompositeRegion | null = null;
     private nativeSyncedBackground: Uint8ClampedArray | null = null;
     private nativeSyncedBackgroundRevision = -1;
+    private nativeMinimapCanvas: HTMLCanvasElement | null = null;
+    private nativeMinimapComposite: ImageData | null = null;
+    private nativeMinimapRevision = -1;
     private nativeGuiCanvas: HTMLCanvasElement | null = null;
     private nativeGuiForegroundCanvas: HTMLCanvasElement | null = null;
     private minimapLemmings: (() => readonly { x: number; y: number }[]) | null = null;
@@ -402,6 +405,9 @@ export class Stage {
             if (provider) {
                 this.resizeWindowsCanvas();
             } else {
+                this.nativeMinimapCanvas = null;
+                this.nativeMinimapComposite = null;
+                this.nativeMinimapRevision = -1;
                 this.controller.cancelActive();
                 this.stageCav.width = this.originalCanvasWidth;
                 this.stageCav.height = this.originalCanvasHeight;
@@ -554,9 +560,11 @@ export class Stage {
         ctx.fillStyle = '#000';
         ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
         ctx.imageSmoothingEnabled = false;
-        // The already-composited Windows layer preserves the player's native
-        // terrain and animated objects; logical art remains a safe fallback.
-        const source = image.display.getNativeLayers() && this.nativeCanvas ? this.nativeCanvas : image.cav;
+        // Keep a dedicated minimap-sized native composite so terrain, animated
+        // objects, and cleared foreground pixels stay accurate across the full
+        // level even when the main viewport composites only the visible slice.
+        const native = image.display.getNativeLayers();
+        const source = native ? (this.syncNativeMinimapCanvas(image.display, native) ?? image.cav) : image.cav;
         // The original micro-map renders the terrain in grey, with coloured
         // lemmings and viewport drawn over it. Keep this processing local.
         const supportsFilter = typeof ctx.filter === 'string';
@@ -877,6 +885,58 @@ export class Stage {
         this.nativeCompositedRect = null;
         this.nativeSyncedBackground = null;
         this.nativeSyncedBackgroundRevision = -1;
+        this.nativeMinimapCanvas = null;
+        this.nativeMinimapComposite = null;
+        this.nativeMinimapRevision = -1;
+    }
+
+    private syncNativeMinimapCanvas(
+        displayImage: DisplayImage,
+        native: { background: ImageData; foreground: ImageData },
+    ): HTMLCanvasElement | null {
+        const srcWidth = native.background.width;
+        const srcHeight = native.background.height;
+        const dstWidth = Math.max(1, Math.min(WINDOWS_MAP_WIDTH, srcWidth));
+        const dstHeight = Math.max(1, Math.min(WINDOWS_MAP_HEIGHT, srcHeight));
+        const frameRevision = displayImage.getFrameRevision();
+        try {
+            let canvasReset = false;
+            if (!this.nativeMinimapCanvas) {
+                this.nativeMinimapCanvas = document.createElement('canvas');
+                canvasReset = true;
+            }
+            if (this.nativeMinimapCanvas.width !== dstWidth || this.nativeMinimapCanvas.height !== dstHeight) {
+                this.nativeMinimapCanvas.width = dstWidth;
+                this.nativeMinimapCanvas.height = dstHeight;
+                canvasReset = true;
+            }
+            if (!this.nativeMinimapComposite || this.nativeMinimapComposite.width !== dstWidth ||
+                this.nativeMinimapComposite.height !== dstHeight) {
+                this.nativeMinimapComposite = new ImageData(dstWidth, dstHeight);
+                canvasReset = true;
+            }
+            const ctx = this.nativeMinimapCanvas.getContext('2d');
+            if (!ctx) return null;
+            if (canvasReset || this.nativeMinimapRevision !== frameRevision) {
+                compositeNativeMinimap(
+                    native.background.data,
+                    native.foreground.data,
+                    this.nativeMinimapComposite.data,
+                    srcWidth,
+                    srcHeight,
+                    dstWidth,
+                    dstHeight,
+                );
+                ctx.putImageData(this.nativeMinimapComposite, 0, 0);
+                this.nativeMinimapRevision = frameRevision;
+            }
+            return this.nativeMinimapCanvas;
+        } catch {
+            this.nativeMinimapCanvas = null;
+            this.nativeMinimapComposite = null;
+            this.nativeMinimapRevision = -1;
+            return null;
+        }
     }
 
     private isRectContained(inner: CompositeRegion, outer: CompositeRegion): boolean {
@@ -968,23 +1028,13 @@ export class Stage {
                     const bgRevision = displayImage.getNativeBackgroundRevision();
                     const bgDirty = displayImage.consumeNativeBackgroundDirty();
                     const untrackedRedraw = allowUntrackedBackgroundSync && !displayImage.isNativeBackgroundDirtyTracked();
-                    if (canvasReset || this.nativeSyncedBackground !== native.background.data || bgDirty.full || untrackedRedraw) {
-                        // Sync full-map terrain on level load or full invalidation so the
-                        // minimap reflects the entire level without full-map foreground work.
-                        background.putImageData(native.background, 0, 0);
+                    if (canvasReset || this.nativeSyncedBackground !== native.background.data || bgDirty.full || bgDirty.rect ||
+                        untrackedRedraw || this.nativeSyncedBackgroundRevision !== bgRevision) {
                         this.nativeSyncedBackground = native.background.data;
                         this.nativeSyncedBackgroundRevision = bgRevision;
                         this.nativeCompositedRevision = -1;
                         this.nativeCompositedRect = null;
-                    } else if (bgDirty.rect) {
-                        background.putImageData(native.background, 0, 0,
-                            bgDirty.rect.x, bgDirty.rect.y, bgDirty.rect.width, bgDirty.rect.height);
-                        this.nativeSyncedBackgroundRevision = bgRevision;
-                    } else if (this.nativeSyncedBackgroundRevision !== bgRevision) {
-                        background.putImageData(native.background, 0, 0);
-                        this.nativeSyncedBackgroundRevision = bgRevision;
-                        this.nativeCompositedRevision = -1;
-                        this.nativeCompositedRect = null;
+                        this.nativeMinimapRevision = -1;
                     }
 
                     const viewX1 = Math.max(0, Math.floor(display.viewPoint.x * 2));
