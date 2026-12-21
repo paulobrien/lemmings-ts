@@ -12,7 +12,7 @@ test('the DOS minimap follows camera changes while the game is paused', async ({
   await expect(page.getByLabel('Game mode')).toHaveValue('dos')
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const map = () => canvas.evaluate((element: HTMLCanvasElement) =>
     Array.from(element.getContext('2d')!.getImageData(416, 436, 208, 40).data))
   // Ensure a game frame has painted the panel before pausing.

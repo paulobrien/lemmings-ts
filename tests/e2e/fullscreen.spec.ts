@@ -25,7 +25,7 @@ test('fullscreen shows only the game while playing and opens controls on the pan
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
   const screen = page.locator('.game-screen')
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   await expect(screen.getByRole('button', { name: 'Start level' })).toBeVisible()
   await screen.getByRole('button', { name: 'Start level' }).click()
   // No floating pause/exit/controls buttons may obscure the active game.
@@ -67,7 +67,7 @@ test('fullscreen waits for panel gestures to finish and recovers from cancellati
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const screen = page.locator('.game-screen')
   const paused = screen.getByRole('region', { name: 'Paused' })
 
@@ -157,7 +157,7 @@ test('keeps pause and skill controls usable in expanded view in portrait and lan
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await page.getByRole('button', { name: 'Start level' }).click()
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const screen = page.locator('.game-screen')
   for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(size)

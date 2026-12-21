@@ -29,7 +29,7 @@ import { WindowsMidiPlayer, WINDOWS_MIDI_TRACKS } from '@/game/resources/sound/w
 import { getWindowsAudioFile } from '@/game/resources/file/game-file-store';
 import { readGameMode } from '@/game/game-mode';
 import { Stage } from '@/game/view/stage';
-import { KeyboardTargeting } from '@/game/view/keyboard-targeting';
+import { describeViewportPan, HORIZONTAL_PAN_STEP, KeyboardTargeting, VIEWPORT_EDGE_EPSILON } from '@/game/view/keyboard-targeting';
 import { readWindowsIconAnimationsEnabled, saveWindowsIconAnimationsEnabled } from '@/game/view/windows-icon-preference';
 import { assignPlayerSkill } from '@/game/view/player-assignment';
 import { useGameFullscreen } from './use-game-fullscreen';
@@ -62,6 +62,8 @@ export default defineComponent({
         const graphicsNotice = ref('');
         const windowsSkillIcons = ref<string[]>([]);
         const zoomChanged = ref(false);
+        const canPanLeft = ref(false);
+        const canPanRight = ref(false);
         const { fullscreenActive, fullscreenMode, toggleFullscreen } = useGameFullscreen(gameScreen);
         const fullscreenControlsOpen = ref(false);
         // A HUD press changes pause/nuke state on pointerdown. Opening an
@@ -282,7 +284,20 @@ export default defineComponent({
             gameTime.value = game.getGameTimer().getGameLeftTimeString();
         }
 
+        function updatePanBounds() {
+            const viewport = !loading.value && level.value ? stage?.getGameViewport?.() ?? null : null;
+            if (!viewport) {
+                canPanLeft.value = false;
+                canPanRight.value = false;
+                return;
+            }
+            const maxX = Math.max(0, viewport.worldWidth - viewport.width);
+            canPanLeft.value = viewport.x > VIEWPORT_EDGE_EPSILON;
+            canPanRight.value = viewport.x < maxX - VIEWPORT_EDGE_EPSILON;
+        }
+
         function onGameViewportChange() {
+            updatePanBounds();
             if (gameMode.value === 'dos') game?.refreshGui();
         }
 
@@ -312,6 +327,7 @@ export default defineComponent({
             stopMusic();
             resources = null;
             loading.value = true;
+            updatePanBounds();
             error.value = '';
             finished.value = false;
             levelSucceeded.value = false;
@@ -385,7 +401,10 @@ export default defineComponent({
             } catch (reason) {
                 if (generation === loadGeneration) error.value = reason instanceof Error ? reason.message : 'Could not load this level. Check your game files and try again.';
             } finally {
-                if (generation === loadGeneration) loading.value = false;
+                if (generation === loadGeneration) {
+                    loading.value = false;
+                    updatePanBounds();
+                }
             }
         }
 
@@ -400,6 +419,7 @@ export default defineComponent({
                 return;
             }
             loading.value = true;
+            updatePanBounds();
             error.value = '';
             const generation = loadGeneration;
             try {
@@ -537,7 +557,10 @@ export default defineComponent({
             } catch (reason) {
                 if (generation === loadGeneration) error.value = reason instanceof Error ? reason.message : 'Could not start this level.';
             } finally {
-                if (generation === loadGeneration) loading.value = false;
+                if (generation === loadGeneration) {
+                    loading.value = false;
+                    updatePanBounds();
+                }
             }
         }
 
@@ -714,7 +737,14 @@ export default defineComponent({
 
         function zoom(delta: number) { stage?.zoomGame(delta); }
         function resetZoom() { stage?.resetZoom(); }
-        function panLevel(direction: number) { stage?.panGameBy(direction * 200); }
+        function panLevel(direction: number) {
+            if (!stage) return;
+            const before = stage.getGameViewport?.() ?? null;
+            stage.panGameBy(direction * HORIZONTAL_PAN_STEP);
+            const after = stage.getGameViewport?.() ?? null;
+            updatePanBounds();
+            keyboardMessage.value = describeViewportPan(before, after, 'horizontal', direction < 0 ? -1 : 1).message;
+        }
         function onZoomChange(changed?: boolean) { zoomChanged.value = !!changed; }
 
         function onVisibilityChange() {
@@ -828,6 +858,6 @@ export default defineComponent({
             level, levelIndex, groupName, groupLevelCount, title, error, loading, playing, paused,
             finished, levelSucceeded, nextLevelAvailable, savedCount, saveWarning, assignmentMessage, keyboardMessage, resultMessage, hints, availableHints, hintCompatibility, visibleHintCount, exampleMove, exampleBusy, exampleError, exampleSkillName, exampleClock, hideHints, showExample, clearExample, nukeArmed, nukeExecuted, selectedSkill, skillCounts, releaseRate, gameTime, speed,
             musicEnabled, soundEnabled, skillButtons, canPlay, start, openPauseMenu, resumeFromMenu, restartFromMenu, selectSkill, changeReleaseRate,
-            setSpeed, onSpeedChange, toggleMusic, toggleSound, windowsIconAnimationsEnabled, toggleWindowsIconAnimations, zoom, zoomChanged, resetZoom, panLevel, changeLevel, loadLevel, confirmNuke, cancelNuke };
+            setSpeed, onSpeedChange, toggleMusic, toggleSound, windowsIconAnimationsEnabled, toggleWindowsIconAnimations, zoom, zoomChanged, resetZoom, canPanLeft, canPanRight, panLevel, changeLevel, loadLevel, confirmNuke, cancelNuke };
     },
 });

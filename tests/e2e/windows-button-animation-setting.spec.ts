@@ -9,7 +9,7 @@ test('Windows button animation preference persists and controls the artwork', as
   const start = page.getByRole('button', { name: 'Start level' })
   await start.click()
   await expect(page.locator('.game-screen')).toHaveClass(/native-windows-playing/)
-  const canvas = page.getByLabel('Lemmings level. Drag to move the view.')
+  const canvas = page.getByLabel('Lemmings level. Use the Move view buttons, keyboard arrows, or drag to move the view.')
   const touch = testInfo.project.name !== 'desktop'
   const icon = () => canvas.evaluate((element: HTMLCanvasElement) => {
     // The twelfth cell contains the original multi-frame fast-forward sprite.
