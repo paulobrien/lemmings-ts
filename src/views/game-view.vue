@@ -39,7 +39,7 @@
     <p id="keyboard-instructions" class="visually-hidden">Use left and right arrows to choose a lemming, Enter to assign the selected skill, and Space to pause. In Windows mode, use the pause-menu buttons to move the level view.</p>
     <p class="visually-hidden" role="status" aria-live="polite">{{ keyboardMessage }}</p>
 
-    <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" aria-controls="pause-menu" @click="openPauseMenu">Pause game</button>
+    <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause game</button>
     <div id="game-controls" class="game-controls" :class="{ 'controls-open': fullscreenControlsOpen }">
     <section v-if="playing && paused && !deferFullscreenControls" id="pause-menu" class="pause-menu" role="region" aria-labelledby="pause-menu-heading">
       <h2 id="pause-menu-heading" ref="pauseHeading" tabindex="-1">Paused</h2>
@@ -62,7 +62,7 @@
     </section>
     <div class="game-toolbar" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Level controls">
       <button v-if="!playing && !finished" ref="startControl" class="primary" type="button" :disabled="!canPlay" @click="start">Start level</button>
-      <button v-else-if="playing && !paused" ref="pauseControl" class="primary" type="button" aria-controls="pause-menu" :aria-expanded="paused" @click="openPauseMenu">Pause</button>
+      <button v-else-if="playing && !paused" ref="pauseControl" class="primary" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause</button>
       <button v-if="finished && levelSucceeded && nextLevelAvailable" class="primary" type="button" @click="changeLevel(1)">Next level</button>
       <button v-if="finished" :class="{ primary: !levelSucceeded }" type="button" @click="loadLevel">Try again</button>
       <button v-if="playing && !paused" type="button" :disabled="loading || !level" @click="loadLevel">Restart</button>
