@@ -559,4 +559,28 @@ describe('home setup', () => {
     expect(view.container.textContent).toContain('Progress and settings restored.');
     view.unmount();
   });
+
+  it('places header and footer outside main so top-level landmarks are exposed', async () => {
+    const view = await mount();
+    try {
+      const shell = view.container.querySelector('.home');
+      const main = view.container.querySelector('main');
+      const header = view.container.querySelector('header.topbar');
+      const footer = view.container.querySelector('footer');
+      const hero = view.container.querySelector('section.hero');
+      const setups = view.container.querySelectorAll('section.setup');
+
+      expect(shell?.tagName).toBe('DIV');
+      expect(main).not.toBeNull();
+      expect(header).not.toBeNull();
+      expect(footer).not.toBeNull();
+      expect(main!.contains(header)).toBe(false);
+      expect(main!.contains(footer)).toBe(false);
+      expect(main!.contains(hero)).toBe(true);
+      expect(setups.length).toBeGreaterThan(0);
+      for (const section of setups) expect(main!.contains(section)).toBe(true);
+    } finally {
+      view.unmount();
+    }
+  });
 });

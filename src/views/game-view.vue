@@ -1,5 +1,5 @@
 <template>
-  <main class="game-page" :class="{ 'windows-mode': gameMode === 'windows' }">
+  <div class="game-page" :class="{ 'windows-mode': gameMode === 'windows' }">
     <header class="game-header" :inert="fullscreenActive">
       <div class="level-heading">
         <p v-if="groupLevelCount && !loading && !error" class="level-context">{{ groupName }} <span>Level {{ levelIndex + 1 }} of {{ groupLevelCount }}</span><span>{{ groupLevelCount - levelIndex - 1 }} {{ groupLevelCount - levelIndex - 1 === 1 ? 'level' : 'levels' }} to go</span></p>
@@ -19,6 +19,7 @@
       </div>
     </header>
 
+    <main>
     <section ref="gameScreen" class="game-screen" :class="{ 'is-fullscreen': fullscreenActive, 'native-windows-playing': nativeWindowsPanel && playing && !paused }" aria-label="Game screen">
     <div v-if="error" class="notice error" role="alert">{{ error }}</div>
     <p v-else-if="loading" class="notice" role="status">Getting the level ready…</p>
@@ -60,7 +61,7 @@
         <button type="button" :aria-pressed="windowsIconAnimationsEnabled" @click="toggleWindowsIconAnimations">Button animations {{ windowsIconAnimationsEnabled ? 'on' : 'off' }}</button>
       </div>
     </section>
-    <div class="game-toolbar" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Level controls">
+    <div class="game-toolbar" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" role="group" aria-label="Level controls">
       <button v-if="!playing && !finished" ref="startControl" class="primary" type="button" :disabled="!canPlay" @click="start">Start level</button>
       <button v-else-if="playing && !paused" ref="pauseControl" class="primary" type="button" :aria-controls="paused ? 'pause-menu' : undefined" :aria-expanded="paused" @click="openPauseMenu">Pause</button>
       <button v-if="finished && levelSucceeded && nextLevelAvailable" class="primary" type="button" @click="changeLevel(1)">Next level</button>
@@ -115,13 +116,14 @@
     <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'unavailable'" class="hint">Hint compatibility could not be checked. You can still play this level.</p>
     </div>
     </section>
+    </main>
 
     <nav v-if="!playing" class="level-navigation" aria-label="Level navigation" :inert="fullscreenActive">
       <router-link class="pause-link level-selection" to="/">Level selection</router-link>
       <button type="button" :disabled="loading" @click="changeLevel(-1)">Previous level</button>
       <button type="button" :disabled="loading" @click="changeLevel(1)">Next level</button>
     </nav>
-  </main>
+  </div>
 </template>
 
 <script lang="ts" src="./game-view.ts"></script>

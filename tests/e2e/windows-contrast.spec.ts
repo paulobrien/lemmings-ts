@@ -6,7 +6,7 @@ test('scopes warning and focus tokens to light Windows panels while keeping dark
   })
   await page.goto('/game/1?group=0&level=0')
 
-  const main = page.locator('main.game-page.windows-mode')
+  const main = page.locator('.game-page.windows-mode')
   await expect(main).toBeVisible()
 
   // Verify semantic Windows tokens are defined on :root and dark-surface root tokens remain unchanged.
@@ -140,7 +140,7 @@ test('preserves DOS mode warning and focus tokens unchanged', async ({ page }) =
   })
   await page.goto('/game/1?group=0&level=0')
 
-  const main = page.locator('main.game-page')
+  const main = page.locator('.game-page')
   await expect(main).toBeVisible()
   await expect(main).not.toHaveClass(/windows-mode/)
 
