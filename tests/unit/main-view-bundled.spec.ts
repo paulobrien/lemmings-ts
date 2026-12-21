@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import MainView from '../../src/views/main-view.vue';
 import { readGameMode, readGameModePreference, writeGameMode } from '../../src/game/game-mode';
+import { clearAnnouncements, statusMessage } from '../../src/live-announcer';
 
 const mock = vi.hoisted(() => ({
   bundled: vi.fn(async (): Promise<'imported' | 'existing' | 'absent'> => 'absent'),
@@ -68,6 +69,7 @@ async function mount() {
 
 describe('home setup', () => {
   beforeEach(() => {
+    clearAnnouncements();
     localStorage.clear();
     mock.bundled.mockReset().mockResolvedValue('absent');
     mock.allowWindowsOnReload.mockReset().mockResolvedValue(undefined);
@@ -558,5 +560,35 @@ describe('home setup', () => {
     expect(view.container.textContent).toContain('Play Lemmings');
     expect(view.container.textContent).toContain('Progress and settings restored.');
     view.unmount();
+  });
+
+  it('routes mode switches, setup failures, and backup actions through the shared announcer with Retry outside live regions', async () => {
+    mock.hasFiles.mockResolvedValue(true);
+    mock.hasAudio.mockResolvedValue(true);
+    mock.hasWindowsGame.mockResolvedValue(true);
+    mock.hasStandaloneGraphics.mockResolvedValue(true);
+    const view = await mount();
+    try {
+      // Only the permanently mounted offline-note has role="status" in MainView.
+      const statusNodes = view.container.querySelectorAll('[role="status"], [role="alert"], [aria-live]');
+      expect(statusNodes).toHaveLength(1);
+      expect(statusNodes[0].classList.contains('offline-note')).toBe(true);
+
+      const select = view.container.querySelector<HTMLSelectElement>('.game-mode select')!;
+      select.value = 'dos';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(statusMessage.value).toBe('Game mode switched to DOS.'));
+    } finally { view.unmount(); }
+
+    mock.hasAudio.mockResolvedValue(false);
+    mock.hasWindowsGame.mockResolvedValue(false);
+    mock.hasStandaloneGraphics.mockResolvedValue(false);
+    mock.bundledWindowsGame.mockRejectedValueOnce(new Error('offline'));
+    const failedView = await mount();
+    try {
+      await vi.waitFor(() => expect(statusMessage.value).toContain('Windows files could not be set up automatically.'));
+      const retry = Array.from(failedView.container.querySelectorAll('button')).find(b => b.textContent === 'Retry Windows setup')!;
+      expect(retry.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+    } finally { failedView.unmount(); }
   });
 });

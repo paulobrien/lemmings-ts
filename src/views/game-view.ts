@@ -32,8 +32,14 @@ import { Stage } from '@/game/view/stage';
 import { KeyboardTargeting } from '@/game/view/keyboard-targeting';
 import { readWindowsIconAnimationsEnabled, saveWindowsIconAnimationsEnabled } from '@/game/view/windows-icon-preference';
 import { assignPlayerSkill } from '@/game/view/player-assignment';
+import { announceAlert, announceStatus, clearAlert } from '@/live-announcer';
 import { useGameFullscreen } from './use-game-fullscreen';
 import './game-fullscreen.css';
+
+const CONTROL_ANNOUNCE_DEBOUNCE_MS = 180;
+const NATIVE_NUKE_ARMED_MESSAGE = 'Nuke armed. Press Nuke again to confirm.';
+const NUKE_ARMED_MESSAGE = 'Nuke will bomb all lemmings. Press Confirm nuke to proceed.';
+const FALLBACK_PANEL_NOTICE = 'To use fast-forward on the original Windows panel, reimport your Windows ISO. The controls below remain available.';
 
 const skillButtons = [
     { name: 'Climb', type: SkillTypes.CLIMBER }, { name: 'Float', type: SkillTypes.FLOATER },
@@ -161,6 +167,47 @@ export default defineComponent({
             } else if (!open && wasOpen && fullscreenActive.value && playing.value && !paused.value) {
                 void nextTick(() => gameCanvas.value?.focus());
             }
+        });
+        watch(error, (value, previous) => {
+            if (value) announceAlert(value);
+            else if (previous) clearAlert(previous);
+        });
+        watch(loading, isLoading => {
+            if (isLoading) announceStatus('Getting the level ready…');
+        }, { immediate: true });
+        watch(resultMessage, value => {
+            if (value) announceStatus(value);
+        });
+        watch(graphicsNotice, value => {
+            if (value) announceStatus(value);
+        });
+        watch(() => gameMode.value === 'windows' && playing.value && !nativeWindowsPanel.value, fallbackActive => {
+            if (fallbackActive) announceStatus(FALLBACK_PANEL_NOTICE);
+        });
+        watch(nukeArmed, armed => {
+            if (armed) {
+                announceAlert(nativeWindowsPanel.value && playing.value && !paused.value ? NATIVE_NUKE_ARMED_MESSAGE : NUKE_ARMED_MESSAGE);
+            } else {
+                clearAlert(NATIVE_NUKE_ARMED_MESSAGE);
+                clearAlert(NUKE_ARMED_MESSAGE);
+            }
+        });
+        watch(fullscreenMode, mode => {
+            if (mode === 'expanded') announceStatus('Expanded view (browser fullscreen unavailable)');
+        });
+        watch(visibleHintCount, (count, previous) => {
+            if (count > previous) {
+                const revealed = hints.value[count - 1];
+                if (revealed) announceStatus(`Hint ${count} of ${hints.value.length}: ${revealed}`);
+            }
+        });
+        watch(exampleMove, move => {
+            if (move) {
+                announceStatus(`Tested example, not live advice: use ${exampleSkillName.value} near the highlighted spot when the timer shows about ${exampleClock.value}.`);
+            }
+        });
+        watch(exampleError, value => {
+            if (value) announceStatus(value);
         });
         watch(fullscreenActive, active => {
             if (!active) clearCanvasGesture();
@@ -452,10 +499,22 @@ export default defineComponent({
                 }
                 game.onPlayerAssignment.on(result => {
                     switch (result) {
-                        case 'miss': assignmentMessage.value = 'No lemming found there. Tap closer to a lemming.'; break;
-                        case 'unavailable': assignmentMessage.value = 'No uses of this skill remain. Choose another skill.'; break;
-                        case 'rejected': assignmentMessage.value = 'That lemming cannot use this skill right now.'; break;
-                        case 'assigned': assignmentMessage.value = ''; updateStats(); break;
+                        case 'miss':
+                            assignmentMessage.value = 'No lemming found there. Tap closer to a lemming.';
+                            announceStatus(assignmentMessage.value);
+                            break;
+                        case 'unavailable':
+                            assignmentMessage.value = 'No uses of this skill remain. Choose another skill.';
+                            announceStatus(assignmentMessage.value);
+                            break;
+                        case 'rejected':
+                            assignmentMessage.value = 'That lemming cannot use this skill right now.';
+                            announceStatus(assignmentMessage.value);
+                            break;
+                        case 'assigned':
+                            assignmentMessage.value = '';
+                            updateStats();
+                            break;
                     }
                 });
                 const activeResources = resources;
@@ -590,6 +649,7 @@ export default defineComponent({
             if (!game || finished.value) return;
             game.queueCommand(delta > 0 ? new CommandReleaseRateIncrease(delta) : new CommandReleaseRateDecrease(-delta));
             updateStats();
+            announceStatus(`Release rate ${releaseRate.value}`, { debounceMs: CONTROL_ANNOUNCE_DEBOUNCE_MS });
         }
 
         function cancelNuke() {
@@ -612,7 +672,10 @@ export default defineComponent({
         }
 
         function noteSaveResult(saved: boolean) {
-            if (!saved) saveWarning.value = 'Progress or preferences could not be saved on this device.';
+            if (!saved) {
+                saveWarning.value = 'Progress or preferences could not be saved on this device.';
+                announceAlert(saveWarning.value);
+            }
         }
 
         function onGraphicsError(message?: string) {
@@ -620,6 +683,7 @@ export default defineComponent({
             game?.level.setWindowsTerrain(undefined);
             stage?.getGameDisplay().setNativeSprites(null);
             graphicsError.value = message || 'High-resolution Windows artwork is unavailable. Original-sized Windows graphics have been restored.';
+            announceAlert(graphicsError.value);
         }
 
         function setSpeed(value: number) {
@@ -712,9 +776,20 @@ export default defineComponent({
             effects?.stop();
         }
 
-        function zoom(delta: number) { stage?.zoomGame(delta); }
-        function resetZoom() { stage?.resetZoom(); }
-        function panLevel(direction: number) { stage?.panGameBy(direction * 200); }
+        function zoom(delta: number) {
+            stage?.zoomGame(delta);
+            const percent = stage?.getZoomPercent?.();
+            announceStatus(percent !== undefined ? `Zoom ${percent}%` : (delta > 0 ? 'Zoomed in' : 'Zoomed out'), { debounceMs: CONTROL_ANNOUNCE_DEBOUNCE_MS });
+        }
+        function resetZoom() {
+            stage?.resetZoom();
+            const percent = stage?.getZoomPercent?.();
+            announceStatus(percent !== undefined ? `Zoom reset to ${percent}%` : 'Zoom reset', { debounceMs: CONTROL_ANNOUNCE_DEBOUNCE_MS });
+        }
+        function panLevel(direction: number) {
+            stage?.panGameBy(direction * 200);
+            announceStatus(direction < 0 ? 'Moved view left' : 'Moved view right', { debounceMs: CONTROL_ANNOUNCE_DEBOUNCE_MS });
+        }
         function onZoomChange(changed?: boolean) { zoomChanged.value = !!changed; }
 
         function onVisibilityChange() {
@@ -769,6 +844,9 @@ export default defineComponent({
                 // Keep refresh/deep links on the level the player is actually viewing.
                 void router.replace({ query: { ...route.query, group, level: next } }).catch(() => undefined);
                 await loadLevel();
+                if (!disposed && !error.value && level.value) {
+                    announceStatus(`Loaded ${groupName.value} level ${levelIndex.value + 1} of ${groupLevelCount.value}: ${level.value.name}`);
+                }
             } catch {
                 if (!disposed) error.value = 'Could not change levels. Please try again.';
             }
@@ -800,7 +878,10 @@ export default defineComponent({
             stage.onGraphicsError.on(onGraphicsError);
             stage.onZoomChange.on(onZoomChange);
             stage.onGameViewportChange.on(onGameViewportChange);
-            keyboardTargeting = new KeyboardTargeting(gameCanvas.value, stage, () => game, assignPlayerSkill, message => { keyboardMessage.value = message; });
+            keyboardTargeting = new KeyboardTargeting(gameCanvas.value, stage, () => game, assignPlayerSkill, message => {
+                keyboardMessage.value = message;
+                announceStatus(message);
+            });
             document.addEventListener('visibilitychange', onVisibilityChange);
             window.addEventListener('keydown', onKeyDown);
             void loadLevel();

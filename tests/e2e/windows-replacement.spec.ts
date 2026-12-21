@@ -36,7 +36,7 @@ test('a failed Windows replacement preserves the installed files and remains pla
   await page.goto('/')
   const input = page.locator('input[accept*=".iso"]')
   await input.setInputFiles(process.env.LEMMINGS_WINDOWS_ISO!)
-  await expect(page.getByText('Windows audio, graphics and level data added to this device.')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('main').getByText('Windows audio, graphics and level data added to this device.')).toBeVisible({ timeout: 30_000 })
   const before = await storedFiles(page)
   expect(before.every(store => store.keys.length > 0)).toBe(true)
 
@@ -56,8 +56,8 @@ test('a failed Windows replacement preserves the installed files and remains pla
     }
   })
   await input.setInputFiles(process.env.LEMMINGS_WINDOWS_ISO!)
-  await expect(page.getByText(/Could not save game files locally/)).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText('Windows audio, graphics and level data added to this device.')).toHaveCount(0)
+  await expect(page.getByRole('main').getByText(/Could not save game files locally/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('main').getByText('Windows audio, graphics and level data added to this device.')).toHaveCount(0)
   expect(await storedFiles(page)).toEqual(before)
   await page.reload()
   expect(await storedFiles(page)).toEqual(before)

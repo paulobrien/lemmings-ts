@@ -336,6 +336,11 @@ export class Stage {
         this.customZoom = false;
     }
 
+    /** Current playfield zoom relative to its default fitted scale, as a percentage. */
+    public getZoomPercent(): number {
+        return Math.round((this.gameImgProps.viewPoint.scale / this.fittedZoom) * 100);
+    }
+
     private isZoomChanged(scale: number): boolean {
         return Math.abs(scale - this.fittedZoom) > 0.000001;
     }

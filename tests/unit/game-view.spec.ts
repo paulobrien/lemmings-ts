@@ -5,6 +5,7 @@ import GameView from '../../src/views/game-view.vue';
 import { GameStateTypes } from '../../src/game/game-state-types';
 import { readProgress } from '../../src/game/progress';
 import { CommandNuke } from '../../src/game/game-play/commands/command-nuke';
+import { alertMessage, clearAnnouncements, statusMessage } from '../../src/live-announcer';
 
 const mock = vi.hoisted(() => {
     const timer = {
@@ -23,7 +24,7 @@ const mock = vi.hoisted(() => {
     const graphicsError: { handler?: (message?: string) => void } = {};
     const zoomChange: { handler?: (changed?: boolean) => void } = {};
     const viewportChange: { handler?: () => void } = {};
-    const stage = { setWindowsFullscreenViewport: vi.fn(), setWindowsStatusProvider: vi.fn(), setMinimapProvider: vi.fn(), isGameRectVisible: vi.fn(() => true), ensureGameRectVisible: vi.fn(), redraw: vi.fn(), panGameBy: vi.fn(), getGameDisplay: vi.fn(() => display), getGuiDisplay: vi.fn(() => display), resetFade: vi.fn(), clearInputBindings: vi.fn(), dispose: vi.fn(), zoomGame: vi.fn(), resetZoom: vi.fn(), onZoomChange: { on: vi.fn((handler: (changed?: boolean) => void) => { zoomChange.handler = handler; }), off: vi.fn() }, onGameViewportChange: { on: vi.fn((handler: () => void) => { viewportChange.handler = handler; }), off: vi.fn() }, setExampleHint: vi.fn(), setGraphicsMode: vi.fn(), setComparisonCanvases: vi.fn(), onGraphicsError: { on: vi.fn((handler: (message?: string) => void) => { graphicsError.handler = handler; }), off: vi.fn() } };
+    const stage = { setWindowsFullscreenViewport: vi.fn(), setWindowsStatusProvider: vi.fn(), setMinimapProvider: vi.fn(), isGameRectVisible: vi.fn(() => true), ensureGameRectVisible: vi.fn(), redraw: vi.fn(), panGameBy: vi.fn(), getGameDisplay: vi.fn(() => display), getGuiDisplay: vi.fn(() => display), resetFade: vi.fn(), clearInputBindings: vi.fn(), dispose: vi.fn(), zoomGame: vi.fn(), resetZoom: vi.fn(), getZoomPercent: vi.fn(() => 100), onZoomChange: { on: vi.fn((handler: (changed?: boolean) => void) => { zoomChange.handler = handler; }), off: vi.fn() }, onGameViewportChange: { on: vi.fn((handler: () => void) => { viewportChange.handler = handler; }), off: vi.fn() }, setExampleHint: vi.fn(), setGraphicsMode: vi.fn(), setComparisonCanvases: vi.fn(), onGraphicsError: { on: vi.fn((handler: (message?: string) => void) => { graphicsError.handler = handler; }), off: vi.fn() } };
     const skills = { getSkill: vi.fn((_type: number) => 10), getSelectedSkill: vi.fn(() => 1) };
     const endEvent: { handler?: (result: { state: number; survivorPercentage: number }) => void } = {};
     const soundEvent: { handler?: (effect: number) => void } = {};
@@ -34,7 +35,7 @@ const mock = vi.hoisted(() => {
     const game = {
         level,
         getGameTimer: vi.fn(() => timer), getGameSkills: vi.fn(() => skills),
-        getVictoryCondition: vi.fn(() => ({ getCurrentReleaseRate: () => 50, getSurvivorsCount: () => 3 })),
+        getVictoryCondition: vi.fn(() => ({ getCurrentReleaseRate: (): number => 50, getSurvivorsCount: () => 3 })),
         setGameDisplay: vi.fn(), setGuiDisplay: vi.fn(), setWindowsPanel: vi.fn(), setWindowsIconAnimationsEnabled: vi.fn(), setNukeRequestHandler: vi.fn((handler: () => void) => { nukeRequest.handler = handler; }),
         setFastForwardRequestHandler: vi.fn((handler: () => void) => { fastForwardRequest.handler = handler; }), setFastForwardActive: vi.fn(),
         setViewportProvider: vi.fn(), setMinimapNavigationHandler: vi.fn(), refreshGui: vi.fn(),
@@ -132,6 +133,8 @@ describe('game view lifecycle', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        clearAnnouncements();
+        mock.stage.getZoomPercent.mockReset().mockReturnValue(100);
         mock.stage.setWindowsFullscreenViewport.mockReset();
         mock.stage.isGameRectVisible.mockReset().mockReturnValue(true);
         localStorage.clear();
@@ -1023,5 +1026,111 @@ describe('game view lifecycle', () => {
         expect(mock.stage.setExampleHint).toHaveBeenLastCalledWith(null);
         expect(wrapper.container.textContent).not.toContain('Tested example, not live advice');
         wrapper.unmount();
+    });
+
+    it('routes control updates, outcomes, hints, and errors through the shared announcer without conditional live regions or focus shifts', async () => {
+        vi.useFakeTimers();
+        let currentRate = 50;
+        mock.game.getVictoryCondition.mockImplementation(() => ({ getCurrentReleaseRate: () => currentRate, getSurvivorsCount: () => 3 }));
+        localStorage.setItem('lemmings.game-mode.v1', 'windows');
+        mock.prepareWindowsPanel.mockResolvedValue({ panel: Array(13).fill({}), nativePanel: Array(13).fill({}), skillIcons: [] });
+        const wrapper = mountView();
+        try {
+            await flushPromises();
+            expect(wrapper.container.querySelectorAll('[role="status"], [role="alert"], [aria-live]')).toHaveLength(0);
+
+            // Next level announcement
+            button(wrapper.container, 'Next level').click();
+            await flushPromises();
+            vi.advanceTimersByTime(32);
+            expect(statusMessage.value).toContain('Loaded Fun level 2 of 2: Just dig!');
+
+            // Previous level announcement
+            button(wrapper.container, 'Previous level').click();
+            await flushPromises();
+            vi.advanceTimersByTime(32);
+            expect(statusMessage.value).toContain('Loaded Fun level 1 of 2: Just dig!');
+
+            // Zoom in / Zoom out / Reset zoom
+            mock.stage.getZoomPercent.mockReturnValue(150);
+            const zoomIn = wrapper.container.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!;
+            zoomIn.focus();
+            zoomIn.click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Zoom 150%');
+            expect(document.activeElement).toBe(zoomIn);
+
+            mock.stage.getZoomPercent.mockReturnValue(100);
+            mock.zoomChange.handler?.(true);
+            await nextTick();
+            button(wrapper.container, 'Reset zoom').click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Zoom reset to 100%');
+
+            // Start level, pause to access controls, test release rate, pan, nuke, hint, graphics error, win
+            button(wrapper.container, 'Start level').click();
+            await flushPromises();
+            button(wrapper.container, 'Pause game').click();
+            await nextTick();
+
+            currentRate = 51;
+            const incRate = wrapper.container.querySelector<HTMLButtonElement>('button[aria-label="Increase release rate"]')!;
+            incRate.focus();
+            incRate.click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Release rate 51');
+            expect(document.activeElement).toBe(incRate);
+
+            currentRate = 50;
+            const decRate = wrapper.container.querySelector<HTMLButtonElement>('button[aria-label="Decrease release rate"]')!;
+            decRate.click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Release rate 50');
+
+            // Pan left & repeated pan right
+            button(wrapper.container, 'Move view left').click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Moved view left');
+
+            const panRight = button(wrapper.container, 'Move view right');
+            panRight.click();
+            vi.advanceTimersByTime(220);
+            expect(statusMessage.value).toBe('Moved view right');
+            panRight.click();
+            vi.advanceTimersByTime(180);
+            expect(statusMessage.value).toBe('');
+            vi.advanceTimersByTime(32);
+            expect(statusMessage.value).toBe('Moved view right');
+
+            // Hint reveal
+            button(wrapper.container, 'Show a hint').click();
+            await nextTick();
+            vi.advanceTimersByTime(32);
+            expect(statusMessage.value).toMatch(/^Hint 1 of \d+:/);
+
+            // Armed nuke -> assertive alert
+            button(wrapper.container, 'Nuke').click();
+            await nextTick();
+            vi.advanceTimersByTime(32);
+            expect(alertMessage.value).toContain('Nuke will bomb all lemmings.');
+
+            // Graphics error -> assertive alert
+            mock.graphicsError.handler?.('Graphics context lost.');
+            await nextTick();
+            vi.advanceTimersByTime(32);
+            expect(alertMessage.value).toBe('Graphics context lost.');
+
+            // Level win -> polite status
+            mock.endEvent.handler?.({ state: GameStateTypes.SUCCEEDED, survivorPercentage: 100 });
+            await nextTick();
+            vi.advanceTimersByTime(32);
+            expect(statusMessage.value).toBe('Level complete! You saved 100%.');
+
+            // Still zero conditional live-region attributes in GameView
+            expect(wrapper.container.querySelectorAll('[role="status"], [role="alert"], [aria-live]')).toHaveLength(0);
+        } finally {
+            wrapper.unmount();
+            vi.useRealTimers();
+        }
     });
 });

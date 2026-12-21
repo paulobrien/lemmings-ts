@@ -5,14 +5,14 @@ test('shows verified Windows hints and hides them if imported data changes', asy
     'Requires the local Windows ISO')
   await page.goto('/')
   await page.locator('input[accept*=".iso"]').setInputFiles(process.env.LEMMINGS_WINDOWS_ISO!)
-  await expect(page.getByText('Windows audio, graphics and level data added to this device.')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('main').getByText('Windows audio, graphics and level data added to this device.')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByLabel('Game mode')).toHaveValue('windows')
   await page.getByRole('link', { name: 'Play Lemmings' }).click()
   await expect(page.getByRole('button', { name: 'Show a hint' })).toBeVisible()
   await page.getByRole('button', { name: 'Show a hint' }).click()
-  await expect(page.getByText('Look for a place to dig through the floor.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Look for a place to dig through the floor.')).toBeVisible()
   await page.getByRole('button', { name: 'Show example first move' }).click()
-  await expect(page.getByText(/Tested example, not live advice/)).toBeVisible()
+  await expect(page.getByRole('main').getByText(/Tested example, not live advice/)).toBeVisible()
   // Mutate a different level record; the current level still loads but hints
   // must be disabled because the installed edition no longer matches the tested one.
   await page.evaluate(async () => {

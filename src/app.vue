@@ -1,6 +1,11 @@
 <template>
   <router-view />
+  <LiveAnnouncer />
 </template>
+
+<script setup lang="ts">
+import LiveAnnouncer from '@/components/live-announcer.vue';
+</script>
 
 <style>
 /* Hallmark · checked: 2026-10-29 · genre: playful · scope: app · built: the project · redesign: polish · v2.0.0 */

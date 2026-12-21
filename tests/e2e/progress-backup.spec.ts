@@ -26,12 +26,12 @@ test('exports and restores only progress and settings', async ({ page }) => {
 
   const input = page.locator('input[accept=".json,application/json"]')
   await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{bad') })
-  await expect(page.getByText('This is not a valid progress backup.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('This is not a valid progress backup.')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('lemmings.restored-state.v1'))).toBeNull()
 
   const replacement = { ...initial, progress: [{ gameType: 1, groupIndex: 1, levelIndex: 3, bestSavedPercent: 95 }], lastLevel: { gameType: 1, groupIndex: 1, levelIndex: 3 } }
   await input.setInputFiles({ name: 'progress.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement)) })
-  await expect(page.getByText('Progress and settings restored. Your game files were not changed.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Progress and settings restored. Your game files were not changed.')).toBeVisible()
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem('lemmings.restored-state.v1'))) || '')).toEqual(replacement)
   await expect(page.getByRole('button', { name: 'Add DOS files' })).toBeVisible()
 })
@@ -63,7 +63,7 @@ test('suggests the next level after a completed remembered level, including afte
   await page.locator('input[accept=".json,application/json"]').setInputFiles({
     name: 'progress.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement)),
   })
-  await expect(page.getByText('Progress and settings restored. Your game files were not changed.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Progress and settings restored. Your game files were not changed.')).toBeVisible()
   await expect(page.getByLabel('Difficulty')).toHaveValue('0')
   await expect(page.getByLabel('Level')).toHaveValue('3')
   await page.getByLabel('Level').selectOption({ value: '2' })

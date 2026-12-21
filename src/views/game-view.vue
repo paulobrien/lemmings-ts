@@ -20,15 +20,15 @@
     </header>
 
     <section ref="gameScreen" class="game-screen" :class="{ 'is-fullscreen': fullscreenActive, 'native-windows-playing': nativeWindowsPanel && playing && !paused }" aria-label="Game screen">
-    <div v-if="error" class="notice error" role="alert">{{ error }}</div>
-    <p v-else-if="loading" class="notice" role="status">Getting the level ready…</p>
-    <p v-else-if="resultMessage" class="notice" role="status">{{ resultMessage }}</p>
+    <div v-if="error" class="notice error">{{ error }}</div>
+    <p v-else-if="loading" class="notice">Getting the level ready…</p>
+    <p v-else-if="resultMessage" class="notice">{{ resultMessage }}</p>
     <p v-else class="hint">Tap a skill, then tap a lemming. Drag the level to look around.</p>
-    <p v-if="saveWarning" class="notice error" role="status">{{ saveWarning }}</p>
-    <p v-if="graphicsError" class="notice error" role="status">{{ graphicsError }}</p>
-    <p v-else-if="graphicsNotice" class="notice" role="status">{{ graphicsNotice }}</p>
-    <p v-if="gameMode === 'windows' && playing && !nativeWindowsPanel" class="notice" role="status">To use fast-forward on the original Windows panel, reimport your Windows ISO. The controls below remain available.</p>
-    <p v-if="nativeWindowsPanel && playing && !paused && nukeArmed" class="native-nuke-notice" role="status" aria-live="assertive">Nuke armed. Press Nuke again to confirm.</p>
+    <p v-if="saveWarning" class="notice error">{{ saveWarning }}</p>
+    <p v-if="graphicsError" class="notice error">{{ graphicsError }}</p>
+    <p v-else-if="graphicsNotice" class="notice">{{ graphicsNotice }}</p>
+    <p v-if="gameMode === 'windows' && playing && !nativeWindowsPanel" class="notice">To use fast-forward on the original Windows panel, reimport your Windows ISO. The controls below remain available.</p>
+    <p v-if="nativeWindowsPanel && playing && !paused && nukeArmed" class="native-nuke-notice">Nuke armed. Press Nuke again to confirm.</p>
 
     <div class="canvas-frame">
       <canvas ref="gameCanvas" :class="{ 'windows-panel': nativeWindowsPanel }" width="800" height="480" tabindex="0" aria-label="Lemmings level. Drag to move the view." aria-describedby="game-objective keyboard-instructions" @pointerdown.capture="beginCanvasGesture" @pointerup.capture="finishCanvasGesture" @pointercancel.capture="cancelCanvasGesture" @lostpointercapture="loseCanvasCapture" @click.capture="finishCanvasGestureFromClick">
@@ -37,7 +37,6 @@
     </div>
     <p id="game-objective" class="visually-hidden" v-if="level && !loading && !error">Saved {{ savedCount }}. Save at least {{ level.needCount }} of {{ level.releaseCount }} lemmings.</p>
     <p id="keyboard-instructions" class="visually-hidden">Use left and right arrows to choose a lemming, Enter to assign the selected skill, and Space to pause. In Windows mode, use the pause-menu buttons to move the level view.</p>
-    <p class="visually-hidden" role="status" aria-live="polite">{{ keyboardMessage }}</p>
 
     <button v-if="(fullscreenActive || nativeWindowsPanel) && playing && !paused" class="visually-hidden fullscreen-a11y-pause" type="button" aria-controls="pause-menu" @click="openPauseMenu">Pause game</button>
     <div id="game-controls" class="game-controls" :class="{ 'controls-open': fullscreenControlsOpen }">
@@ -80,7 +79,7 @@
       <span v-if="playing || finished" class="time">{{ gameTime }}</span>
     </div>
 
-    <p v-if="fullscreenMode === 'expanded'" class="fullscreen-status" role="status">Expanded view (browser fullscreen unavailable)</p>
+    <p v-if="fullscreenMode === 'expanded'" class="fullscreen-status">Expanded view (browser fullscreen unavailable)</p>
 
     <section v-if="playing || finished" class="skill-section" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Lemming skills">
       <div class="skill-grid">
@@ -98,18 +97,18 @@
         <button type="button" :disabled="finished || nukeExecuted" @click="confirmNuke">{{ nukeArmed ? 'Confirm nuke' : 'Nuke' }}</button>
         <button v-if="nukeArmed" type="button" @click="cancelNuke">Cancel</button>
       </div>
-      <p v-if="nukeArmed" class="interaction-notice" role="status">Nuke will bomb all lemmings. Press Confirm nuke to proceed.</p>
-      <p class="interaction-notice" role="status" aria-live="polite">{{ assignmentMessage }}</p>
+      <p v-if="nukeArmed" class="interaction-notice">Nuke will bomb all lemmings. Press Confirm nuke to proceed.</p>
+      <p class="interaction-notice">{{ assignmentMessage }}</p>
     </section>
 
     <section v-if="hints.length && !loading && !error" class="hints" :class="{ 'windows-hidden-controls': nativeWindowsPanel && playing && !paused }" aria-label="Hints">
       <button v-if="visibleHintCount < hints.length" type="button" @click="visibleHintCount++">{{ visibleHintCount ? 'Another hint' : 'Show a hint' }}</button>
       <button v-if="visibleHintCount" type="button" @click="hideHints">Hide hints</button>
-      <ol v-if="visibleHintCount" aria-live="polite"><li v-for="hint in hints.slice(0, visibleHintCount)" :key="hint">{{ hint }}</li></ol>
+      <ol v-if="visibleHintCount"><li v-for="hint in hints.slice(0, visibleHintCount)" :key="hint">{{ hint }}</li></ol>
       <button v-if="visibleHintCount && !exampleMove" type="button" :disabled="exampleBusy" @click="showExample">{{ exampleBusy ? 'Finding example…' : 'Show example first move' }}</button>
       <button v-if="exampleMove" type="button" @click="clearExample">Hide example</button>
-      <p v-if="exampleMove" role="status">Tested example, not live advice: use {{ exampleSkillName }} near the highlighted spot when the timer shows about {{ exampleClock }}.</p>
-      <p v-else-if="exampleError" role="status">{{ exampleError }}</p>
+      <p v-if="exampleMove">Tested example, not live advice: use {{ exampleSkillName }} near the highlighted spot when the timer shows about {{ exampleClock }}.</p>
+      <p v-else-if="exampleError">{{ exampleError }}</p>
     </section>
     <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'different'" class="hint">Hints were verified for a different {{ gameMode === 'windows' ? 'Windows' : 'DOS' }} data set. You can still play this level.</p>
     <p v-else-if="availableHints.length && !loading && !error && hintCompatibility === 'unavailable'" class="hint">Hint compatibility could not be checked. You can still play this level.</p>

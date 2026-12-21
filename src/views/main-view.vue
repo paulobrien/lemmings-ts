@@ -14,8 +14,8 @@
                 <option value="windows" :disabled="!windowsReady">Windows{{ windowsReady ? '' : windowsSetup === 'checking' ? ' (setting up…) ' : ' (add complete Windows files)' }}</option>
               </select>
             </label>
-            <p v-if="modeMessage" class="status-message" role="status">{{ modeMessage }}</p>
-            <p v-if="gameMode === 'windows' && !windowsReady" class="hint" role="status">Windows files are not ready on this device. Add them below or choose DOS to play.</p>
+            <p v-if="modeMessage" class="status-message">{{ modeMessage }}</p>
+            <p v-if="gameMode === 'windows' && !windowsReady" class="hint">Windows files are not ready on this device. Add them below or choose DOS to play.</p>
             <div class="level-picker" v-if="groups.length">
               <label>Difficulty <select v-model.number="selectedGroup" @change="selectedLevel = 0"><option v-for="(group, index) in groups" :key="group.name" :value="index">{{ group.name }}</option></select></label>
               <label>Level <select v-model.number="selectedLevel"><option v-for="index in groups[selectedGroup].count" :key="index" :value="index - 1">{{ index }}{{ bestScore(selectedGroup, index - 1) === null ? '' : ` (best ${bestScore(selectedGroup, index - 1)}%)` }}</option></select></label>
@@ -29,18 +29,18 @@
             <button class="primary-button" type="button" :disabled="busy || voiceBusy" @click="voiceInput?.click()">{{ voiceBusy ? 'Getting things ready…' : 'Add Windows ISO' }}</button>
             <button class="text-button folder-button" type="button" :disabled="busy || voiceBusy" @click="voiceFolderInput?.click()">Or choose a Windows folder</button>
             <a class="edition-link" href="#dos-title">Have the DOS edition?</a>
-            <p v-if="voiceMessage" class="status-message" role="status">{{ voiceMessage }}</p>
+            <p v-if="voiceMessage" class="status-message">{{ voiceMessage }}</p>
           </div>
           <p class="offline-note" role="status">{{ offlineReadiness === 'checking' ? 'Preparing offline play…' : offlineReadiness === 'ready' ? (ready ? 'The app shell is ready offline; your game files are stored on this device.' : 'The app shell is ready offline. Add your game files to play.') : 'Offline play may be unavailable. Reconnect and reopen the app.' }}</p>
-          <p v-if="checkingAutomaticFiles && !ready" class="offline-note" role="status">Checking for game files supplied by this installation. You can also add your own files now.</p>
-          <p v-if="windowsSetup === 'checking' && !windowsReady" class="offline-note" role="status">Checking for Windows files on this installation…</p>
-          <div v-if="windowsSetup === 'failed' && !windowsReady" class="offline-note" role="status">
+          <p v-if="checkingAutomaticFiles && !ready" class="offline-note">Checking for game files supplied by this installation. You can also add your own files now.</p>
+          <p v-if="windowsSetup === 'checking' && !windowsReady" class="offline-note">Checking for Windows files on this installation…</p>
+          <div v-if="windowsSetup === 'failed' && !windowsReady" class="offline-note">
             Windows files could not be set up automatically. Check your connection and try again, or add your own files below.
             <button class="text-button" type="button" @click="checkAutomaticVoices">Retry Windows setup</button>
           </div>
           <input ref="fileInput" class="visually-hidden" type="file" multiple tabindex="-1" aria-hidden="true" @change="onFilesSelected" />
           <input ref="folderInput" class="visually-hidden" type="file" webkitdirectory multiple tabindex="-1" aria-hidden="true" @change="onFilesSelected" />
-          <p v-if="message" class="status-message" role="status">{{ message }}</p>
+          <p v-if="message" class="status-message">{{ message }}</p>
         </div>
         <div class="hero-art" aria-hidden="true">
           <div class="art-frame">
@@ -69,7 +69,7 @@
             <button class="text-button" type="button" :disabled="busy || voiceBusy" @click="voiceFolderInput?.click()">Choose game folder</button>
             <button v-if="voicesReady || graphicsReady || windowsGameReady" class="text-button" type="button" :disabled="busy || voiceBusy" @click="removeVoices">Remove Windows files</button>
           </div>
-          <p v-if="voiceMessage && ready" class="status-message" role="status">{{ voiceMessage }}</p>
+          <p v-if="voiceMessage && ready" class="status-message">{{ voiceMessage }}</p>
           <input ref="voiceInput" class="visually-hidden" type="file" accept=".wav,.mid,.midi,.zip,.iso,audio/wav,audio/midi,application/zip,application/x-iso9660-image" multiple tabindex="-1" aria-hidden="true" @change="onVoicesSelected" />
           <input ref="voiceFolderInput" class="visually-hidden" type="file" webkitdirectory multiple tabindex="-1" aria-hidden="true" @change="onVoicesSelected" />
         </div>
@@ -93,7 +93,7 @@
             <button class="text-button" type="button" :disabled="busy" @click="downloadBackup">Export backup</button>
             <button class="text-button" type="button" :disabled="busy" @click="backupInput?.click()">Restore backup</button>
           </div>
-          <p v-if="backupMessage" class="status-message" role="status">{{ backupMessage }}</p>
+          <p v-if="backupMessage" class="status-message">{{ backupMessage }}</p>
           <input ref="backupInput" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onBackupSelected" />
         </div>
       </section>
@@ -103,7 +103,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
+import { announceStatus } from '@/live-announcer';
 import { clearLemmingsFiles, hasLemmingsFiles, importLemmingsFiles, hasWindowsVoiceFiles, hasWindowsAudioFiles } from '@/game/resources/file/game-file-store';
 import { importBundledLemmingsFiles } from '@/game/resources/file/bundled-game-import';
 import { importBundledWindowsVoices } from '@/game/resources/file/bundled-voice-import';
@@ -205,6 +206,24 @@ function selectLastLevel() {
     selectedLevel.value = 0;
   }
 }
+function setNotice(target: Ref<string>, text: string) {
+  target.value = text;
+  if (text) announceStatus(text);
+}
+
+watch(() => ready.value && gameMode.value === 'windows' && !windowsReady.value, missing => {
+  if (missing) announceStatus('Windows files are not ready on this device. Add them below or choose DOS to play.');
+});
+
+watch(windowsSetup, (state, previous) => {
+  if (windowsReady.value) return;
+  if (state === 'failed') {
+    announceStatus('Windows files could not be set up automatically. Check your connection and try again, or add your own files below.');
+  } else if (state === 'checking' && previous === 'failed') {
+    announceStatus('Checking for Windows files on this installation…');
+  }
+});
+
 async function refreshReadiness() {
   const generation = ++readinessGeneration;
   try {
@@ -212,7 +231,7 @@ async function refreshReadiness() {
     if (!disposed && generation === readinessGeneration && !busy.value) dosReady.value = hasFiles;
     return hasFiles;
   } catch {
-    if (!disposed && generation === readinessGeneration && !busy.value) message.value = 'This browser could not access local storage. Check your browser settings and try again.';
+    if (!disposed && generation === readinessGeneration && !busy.value) setNotice(message, 'This browser could not access local storage. Check your browser settings and try again.');
     return false;
   }
 }
@@ -232,8 +251,8 @@ async function checkAutomaticFiles() {
   if (busy.value) return;
   const hasFiles = await refreshReadiness();
   if (disposed || manualAtStart !== manualGeneration || busy.value) return;
-  if (hasFiles && automaticallyImported) message.value = 'Game files added to this device. You’re ready to play!';
-  else if (!hasFiles && automaticSetupError) message.value = automaticSetupError;
+  if (hasFiles && automaticallyImported) setNotice(message, 'Game files added to this device. You’re ready to play!');
+  else if (!hasFiles && automaticSetupError) setNotice(message, automaticSetupError);
 }
 
 onMounted(async () => {
@@ -251,7 +270,7 @@ watch([gameMode, windowsReady, dosReady], async ([mode, hasWindows, hasDos]) => 
   if (desired && mode !== desired) {
     ++groupRequest;
     groups.value = [];
-    modeMessage.value = writeGameMode(desired, false) ? '' : 'Game mode changed for this visit, but this browser could not save your preference.';
+    setNotice(modeMessage, writeGameMode(desired, false) ? '' : 'Game mode changed for this visit, but this browser could not save your preference.');
     gameMode.value = desired;
     return;
   }
@@ -270,15 +289,15 @@ async function onFilesSelected(event: Event) {
   if (!input.files?.length) return;
   manualGeneration++; readinessGeneration++;
   busy.value = true; message.value = '';
-  try { await importLemmingsFiles(input.files); dosReady.value = true; artworkRevision.value++; message.value = 'Game files added. You’re ready to play!'; void checkAutomaticVoices(); }
-  catch (error) { message.value = error instanceof Error ? error.message : 'Could not read those files. Please try again.'; }
+  try { await importLemmingsFiles(input.files); dosReady.value = true; artworkRevision.value++; setNotice(message, 'Game files added. You’re ready to play!'); void checkAutomaticVoices(); }
+  catch (error) { setNotice(message, error instanceof Error ? error.message : 'Could not read those files. Please try again.'); }
   finally { input.value = ''; busy.value = false; void refreshReadiness(); }
 }
 async function removeFiles() {
   manualGeneration++; readinessGeneration++;
   busy.value = true; message.value = '';
-  try { await clearLemmingsFiles(); dosReady.value = false; message.value = 'Game files removed from this browser.'; }
-  catch { message.value = 'Could not remove the game files. Please try again.'; }
+  try { await clearLemmingsFiles(); dosReady.value = false; setNotice(message, 'Game files removed from this browser.'); }
+  catch { setNotice(message, 'Could not remove the game files. Please try again.'); }
   finally { busy.value = false; void refreshReadiness(); void refreshVoices(); }
 }
 async function refreshVoices() {
@@ -323,9 +342,9 @@ async function onVoicesSelected(event: Event) {
     artworkRevision.value++;
     const parts = [imported.audio && 'audio', imported.graphics && 'graphics', imported.game && 'level data'].filter(Boolean);
     const description = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
-    voiceMessage.value = `Windows ${description} added to this device.`;
+    setNotice(voiceMessage, `Windows ${description} added to this device.`);
   }
-  catch (error) { voiceMessage.value = `${error instanceof Error ? error.message : 'Could not read those Windows files.'} Your existing Windows files were not changed.`; }
+  catch (error) { setNotice(voiceMessage, `${error instanceof Error ? error.message : 'Could not read those Windows files.'} Your existing Windows files were not changed.`); }
   finally { input.value = ''; voiceBusy.value = false; }
 }
 async function removeVoices() {
@@ -334,12 +353,12 @@ async function removeVoices() {
     await clearWindowsFiles();
     await refreshVoices();
     if (gameMode.value === 'windows') {
-      modeMessage.value = writeGameMode('dos', false) ? '' : 'Game mode changed for this visit, but this browser could not save your preference.';
+      setNotice(modeMessage, writeGameMode('dos', false) ? '' : 'Game mode changed for this visit, but this browser could not save your preference.');
       gameMode.value = 'dos';
     }
-    voiceMessage.value = 'Windows files removed from this browser. If this site provides them, refresh to restore them.';
+    setNotice(voiceMessage, 'Windows files removed from this browser. If this site provides them, refresh to restore them.');
   }
-  catch { voiceMessage.value = 'Could not remove the Windows files. Please try again.'; }
+  catch { setNotice(voiceMessage, 'Could not remove the Windows files. Please try again.'); }
   finally { voiceBusy.value = false; }
 }
 function onGameModeChange(event: Event) {
@@ -347,10 +366,16 @@ function onGameModeChange(event: Event) {
   const mode = select.value;
   if ((mode !== 'dos' && mode !== 'windows') || (mode === 'windows' && !windowsReady.value) || (mode === 'dos' && !dosReady.value)) {
     select.value = gameMode.value;
-    voiceMessage.value = 'Could not select that game mode. Check the game files and browser storage.';
+    setNotice(voiceMessage, 'Could not select that game mode. Check the game files and browser storage.');
     return;
   }
-  modeMessage.value = writeGameMode(mode) ? '' : 'Game mode changed for this visit, but this browser could not save your preference.';
+  const saved = writeGameMode(mode);
+  if (saved) {
+    modeMessage.value = '';
+    announceStatus(`Game mode switched to ${mode === 'windows' ? 'Windows' : 'DOS'}.`);
+  } else {
+    setNotice(modeMessage, 'Game mode changed for this visit, but this browser could not save your preference.');
+  }
   gameModePreference.value = mode;
   gameMode.value = mode;
   voiceMessage.value = '';
@@ -366,9 +391,9 @@ function downloadBackup() {
     link.download = 'lemmings-progress.json';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    backupMessage.value = 'Progress backup downloaded. Your game files were not included.';
+    setNotice(backupMessage, 'Progress backup downloaded. Your game files were not included.');
   } catch {
-    backupMessage.value = 'Could not export your progress. Check browser storage and try again.';
+    setNotice(backupMessage, 'Could not export your progress. Check browser storage and try again.');
   }
 }
 async function onBackupSelected(event: Event) {
@@ -381,9 +406,9 @@ async function onBackupSelected(event: Event) {
     if (!restoreProgressBackup(await file.text())) throw new Error('Could not save progress on this device. Check browser storage and try again.');
     progress.value = readProgress(gameMode.value);
     selectLastLevel();
-    backupMessage.value = 'Progress and settings restored. Your game files were not changed.';
+    setNotice(backupMessage, 'Progress and settings restored. Your game files were not changed.');
   } catch (error) {
-    backupMessage.value = error instanceof Error ? error.message : 'Could not read this progress backup.';
+    setNotice(backupMessage, error instanceof Error ? error.message : 'Could not read this progress backup.');
   } finally { input.value = ''; busy.value = false; void refreshReadiness(); }
 }
 </script>

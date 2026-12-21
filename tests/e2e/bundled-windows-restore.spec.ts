@@ -9,7 +9,7 @@ test('a fresh browser loads bundled Windows and refresh restores it after remova
   await expect(mode.locator('option[value="windows"]')).not.toHaveAttribute('disabled', '')
   await expect(mode.locator('option[value="dos"]')).not.toHaveAttribute('disabled', '', { timeout: 45_000 })
   await page.getByRole('button', { name: 'Remove Windows files' }).click()
-  await expect(page.getByText('Windows files removed from this browser.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Windows files removed from this browser.')).toBeVisible()
   await expect(mode.locator('option[value="windows"]')).toHaveAttribute('disabled', '')
   await page.reload()
   await expect(mode).toHaveValue('windows', { timeout: 45_000 })
