@@ -3,7 +3,7 @@ import { EventHandler } from '../utilities/event-handler';
 import { DisplayImage } from './display-image';
 import { StageImageProperties } from './stage-image-properties';
 import { UserInputManager } from './user-input-manager';
-import { compositeNativeLayers } from './composite-native-layers';
+import { compositeNativeLayers, type CompositeRegion } from './composite-native-layers';
 import { minimapToWorld, worldToMinimap, type MinimapProjection } from './minimap-projection';
 
 /** Native Windows layout, in canvas pixels. DOS keeps its original geometry. */
@@ -37,6 +37,10 @@ export class Stage {
     private exampleHint: Position2D | null = null;
     private nativeCanvas: HTMLCanvasElement | null = null;
     private nativeComposite: ImageData | null = null;
+    private nativeCompositedRevision = -1;
+    private nativeCompositedRect: CompositeRegion | null = null;
+    private nativeSyncedBackground: Uint8ClampedArray | null = null;
+    private nativeSyncedBackgroundRevision = -1;
     private nativeGuiCanvas: HTMLCanvasElement | null = null;
     private nativeGuiForegroundCanvas: HTMLCanvasElement | null = null;
     private minimapLemmings: (() => readonly { x: number; y: number }[]) | null = null;
@@ -674,8 +678,7 @@ export class Stage {
         this.windowsStatus = null;
         this.minimapDragging = false;
         this.scrollbarDragging = false;
-        this.nativeCanvas = null;
-        this.nativeComposite = null;
+        this.resetNativeGameCache();
         this.nativeGuiCanvas = null;
         this.nativeGuiForegroundCanvas = null;
         this.onGraphicsError.dispose();
@@ -804,7 +807,7 @@ export class Stage {
             const gameImg = this.gameImgProps.display.getImageData();
 
             if (gameImg) {
-                this.draw(this.gameImgProps, gameImg);
+                this.draw(this.gameImgProps, gameImg, true);
             }
         }
 
@@ -867,15 +870,45 @@ export class Stage {
 
     }
 
+    private resetNativeGameCache(): void {
+        this.nativeCanvas = null;
+        this.nativeComposite = null;
+        this.nativeCompositedRevision = -1;
+        this.nativeCompositedRect = null;
+        this.nativeSyncedBackground = null;
+        this.nativeSyncedBackgroundRevision = -1;
+    }
+
+    private isRectContained(inner: CompositeRegion, outer: CompositeRegion): boolean {
+        return inner.x >= outer.x &&
+            inner.y >= outer.y &&
+            inner.x + inner.width <= outer.x + outer.width &&
+            inner.y + inner.height <= outer.y + outer.height;
+    }
+
+    private mergeCompositedRect(existing: CompositeRegion | null, added: CompositeRegion): CompositeRegion {
+        if (!existing) return added;
+        if (existing.y === added.y && existing.height === added.height &&
+            existing.x <= added.x + added.width && added.x <= existing.x + existing.width) {
+            const minX = Math.min(existing.x, added.x);
+            const maxX = Math.max(existing.x + existing.width, added.x + added.width);
+            return { x: minX, y: existing.y, width: maxX - minX, height: existing.height };
+        }
+        if (existing.x === added.x && existing.width === added.width &&
+            existing.y <= added.y + added.height && added.y <= existing.y + existing.height) {
+            const minY = Math.min(existing.y, added.y);
+            const maxY = Math.max(existing.y + existing.height, added.y + added.height);
+            return { x: existing.x, y: minY, width: existing.width, height: maxY - minY };
+        }
+        return added;
+    }
+
     /** draw everything to the stage/display */
-    private draw(display: StageImageProperties, img: ImageData) {
+    private draw(display: StageImageProperties, img: ImageData, allowUntrackedBackgroundSync = false) {
 
         if (!display.ctx) {
             return;
         }
-
-        /// write image to context
-        display.ctx.putImageData(img, 0, 0);
 
         const outH = display.height;
         const outW = display.width;
@@ -908,8 +941,12 @@ export class Stage {
         if (native) {
             try {
                 const game = display === this.gameImgProps;
+                let canvasReset = false;
                 if (game) {
-                    if (!this.nativeCanvas) this.nativeCanvas = document.createElement('canvas');
+                    if (!this.nativeCanvas) {
+                        this.nativeCanvas = document.createElement('canvas');
+                        canvasReset = true;
+                    }
                 } else {
                     if (!this.nativeGuiCanvas) this.nativeGuiCanvas = document.createElement('canvas');
                     if (!this.nativeGuiForegroundCanvas) this.nativeGuiForegroundCanvas = document.createElement('canvas');
@@ -918,6 +955,7 @@ export class Stage {
                 if (backCanvas.width !== native.background.width || backCanvas.height !== native.background.height) {
                     backCanvas.width = native.background.width;
                     backCanvas.height = native.background.height;
+                    canvasReset = true;
                 }
                 const background = backCanvas.getContext('2d');
                 if (!background) throw new Error('Native graphics canvas unavailable');
@@ -926,10 +964,54 @@ export class Stage {
                         this.nativeComposite.height !== native.background.height) {
                         this.nativeComposite = new ImageData(native.background.width, native.background.height);
                     }
-                    // Present a single complete image instead of composing two
-                    // changing offscreen canvas textures on every game tick.
-                    compositeNativeLayers(native.background.data, native.foreground.data, this.nativeComposite.data);
-                    background.putImageData(this.nativeComposite, 0, 0);
+                    const displayImage = display.display!;
+                    const bgRevision = displayImage.getNativeBackgroundRevision();
+                    const bgDirty = displayImage.consumeNativeBackgroundDirty();
+                    const untrackedRedraw = allowUntrackedBackgroundSync && !displayImage.isNativeBackgroundDirtyTracked();
+                    if (canvasReset || this.nativeSyncedBackground !== native.background.data || bgDirty.full || untrackedRedraw) {
+                        // Sync full-map terrain on level load or full invalidation so the
+                        // minimap reflects the entire level without full-map foreground work.
+                        background.putImageData(native.background, 0, 0);
+                        this.nativeSyncedBackground = native.background.data;
+                        this.nativeSyncedBackgroundRevision = bgRevision;
+                        this.nativeCompositedRevision = -1;
+                        this.nativeCompositedRect = null;
+                    } else if (bgDirty.rect) {
+                        background.putImageData(native.background, 0, 0,
+                            bgDirty.rect.x, bgDirty.rect.y, bgDirty.rect.width, bgDirty.rect.height);
+                        this.nativeSyncedBackgroundRevision = bgRevision;
+                    } else if (this.nativeSyncedBackgroundRevision !== bgRevision) {
+                        background.putImageData(native.background, 0, 0);
+                        this.nativeSyncedBackgroundRevision = bgRevision;
+                        this.nativeCompositedRevision = -1;
+                        this.nativeCompositedRect = null;
+                    }
+
+                    const viewX1 = Math.max(0, Math.floor(display.viewPoint.x * 2));
+                    const viewY1 = Math.max(0, Math.floor(display.viewPoint.y * 2));
+                    const viewX2 = Math.min(native.background.width, Math.ceil((display.viewPoint.x + dW) * 2));
+                    const viewY2 = Math.min(native.background.height, Math.ceil((display.viewPoint.y + dH) * 2));
+                    const viewRect: CompositeRegion = {
+                        x: viewX1,
+                        y: viewY1,
+                        width: Math.max(0, viewX2 - viewX1),
+                        height: Math.max(0, viewY2 - viewY1),
+                    };
+                    const frameRevision = displayImage.getFrameRevision();
+                    if (viewRect.width > 0 && viewRect.height > 0) {
+                        const sameFrame = frameRevision === this.nativeCompositedRevision;
+                        if (!sameFrame || !this.nativeCompositedRect || !this.isRectContained(viewRect, this.nativeCompositedRect)) {
+                            // Present only the visible 2× slice into the single native canvas.
+                            compositeNativeLayers(native.background.data, native.foreground.data, this.nativeComposite.data,
+                                viewRect, native.background.width);
+                            background.putImageData(this.nativeComposite, 0, 0,
+                                viewRect.x, viewRect.y, viewRect.width, viewRect.height);
+                            this.nativeCompositedRect = sameFrame
+                                ? this.mergeCompositedRect(this.nativeCompositedRect, viewRect)
+                                : viewRect;
+                            this.nativeCompositedRevision = frameRevision;
+                        }
+                    }
                 } else {
                     const frontCanvas = this.nativeGuiForegroundCanvas!;
                     if (frontCanvas.width !== native.foreground.width || frontCanvas.height !== native.foreground.height) {
@@ -944,16 +1026,20 @@ export class Stage {
                 }
                 nativeCanvas = backCanvas;
             } catch {
-                if (display === this.gameImgProps) { this.nativeCanvas = null; this.nativeComposite = null; }
+                if (display === this.gameImgProps) { this.resetNativeGameCache(); }
                 else { this.nativeGuiCanvas = null; this.nativeGuiForegroundCanvas = null; }
                 display.display?.rejectNativeBackground();
             }
         } else if (display === this.gameImgProps) {
-            this.nativeCanvas = null;
-            this.nativeComposite = null;
+            this.resetNativeGameCache();
         } else {
             this.nativeGuiCanvas = null;
             this.nativeGuiForegroundCanvas = null;
+        }
+
+        if (!nativeCanvas) {
+            /// write DOS image to context only when rendering DOS graphics or after fallback
+            display.ctx.putImageData(img, 0, 0);
         }
 
         const ctx = this.stageCav.getContext('2d');

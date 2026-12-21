@@ -1,32 +1,131 @@
+export interface CompositeRegion {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+
 /** Composite native RGBA foreground pixels over a background into a reusable
  * buffer. Game artwork is normally either transparent or fully opaque; the
  * remaining case preserves source-over semantics for partially opaque pixels.
  * The three buffers must be distinct and of equal, whole-pixel length.
+ * An optional pixel rectangle and full buffer stride restrict work to the
+ * visible viewport slice.
  */
 export function compositeNativeLayers(background: Uint8ClampedArray, foreground: Uint8ClampedArray,
-    output: Uint8ClampedArray): void {
+    output: Uint8ClampedArray, region?: CompositeRegion, stride?: number): void {
     if (background.length !== foreground.length || output.length !== background.length || background.length % 4 !== 0 ||
         output.buffer === foreground.buffer || output.buffer === background.buffer) {
         throw new Error('Native compositing buffers must be distinct and have matching RGBA dimensions.');
     }
 
-    output.set(background);
-    for (let index = 0; index < foreground.length; index += 4) {
-        const alpha = foreground[index + 3];
-        if (alpha === 0) continue;
-        if (alpha === 255) {
-            output[index] = foreground[index];
-            output[index + 1] = foreground[index + 1];
-            output[index + 2] = foreground[index + 2];
-            output[index + 3] = 255;
-            continue;
+    const totalPixels = background.length >>> 2;
+    if (totalPixels === 0) return;
+
+    let startX = 0;
+    let startY = 0;
+    let endX = totalPixels;
+    let endY = 1;
+    let rowStride = totalPixels;
+
+    if (region !== undefined) {
+        if (stride === undefined || !Number.isInteger(stride) || stride <= 0 || totalPixels % stride !== 0) {
+            throw new Error('Native compositing region requires a positive integer stride dividing the buffer pixel count.');
         }
-        const backgroundAlpha = background[index + 3];
-        const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
-        const resultAlpha = alpha + backgroundWeight;
-        for (let channel = 0; channel < 3; channel++) {
-            output[index + channel] = (foreground[index + channel] * alpha + background[index + channel] * backgroundWeight) / resultAlpha;
+        const totalHeight = totalPixels / stride;
+        rowStride = stride;
+        startX = Math.max(0, Math.floor(region.x));
+        startY = Math.max(0, Math.floor(region.y));
+        endX = Math.min(stride, Math.ceil(region.x + region.width));
+        endY = Math.min(totalHeight, Math.ceil(region.y + region.height));
+        if (startX >= endX || startY >= endY) return;
+    }
+
+    const canUseUint32 = IS_LITTLE_ENDIAN &&
+        (background.byteOffset & 3) === 0 &&
+        (foreground.byteOffset & 3) === 0 &&
+        (output.byteOffset & 3) === 0;
+
+    if (canUseUint32) {
+        const bg32 = new Uint32Array(background.buffer, background.byteOffset, totalPixels);
+        const fg32 = new Uint32Array(foreground.buffer, foreground.byteOffset, totalPixels);
+        const out32 = new Uint32Array(output.buffer, output.byteOffset, totalPixels);
+
+        if (startX === 0 && endX === rowStride) {
+            const firstPixel = startY * rowStride;
+            const lastPixel = endY * rowStride;
+            out32.set(bg32.subarray(firstPixel, lastPixel), firstPixel);
+            for (let p = firstPixel; p < lastPixel; p++) {
+                const fgPixel = fg32[p];
+                const alpha = fgPixel >>> 24;
+                if (alpha === 0) continue;
+                if (alpha === 255) {
+                    out32[p] = fgPixel;
+                    continue;
+                }
+                const index = p << 2;
+                const backgroundAlpha = background[index + 3];
+                const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
+                const resultAlpha = alpha + backgroundWeight;
+                output[index] = (foreground[index] * alpha + background[index] * backgroundWeight) / resultAlpha;
+                output[index + 1] = (foreground[index + 1] * alpha + background[index + 1] * backgroundWeight) / resultAlpha;
+                output[index + 2] = (foreground[index + 2] * alpha + background[index + 2] * backgroundWeight) / resultAlpha;
+                output[index + 3] = resultAlpha;
+            }
+            return;
         }
-        output[index + 3] = resultAlpha;
+
+        for (let y = startY; y < endY; y++) {
+            const rowOffset = y * rowStride;
+            const rowStart = rowOffset + startX;
+            const rowEnd = rowOffset + endX;
+            out32.set(bg32.subarray(rowStart, rowEnd), rowStart);
+            for (let p = rowStart; p < rowEnd; p++) {
+                const fgPixel = fg32[p];
+                const alpha = fgPixel >>> 24;
+                if (alpha === 0) continue;
+                if (alpha === 255) {
+                    out32[p] = fgPixel;
+                    continue;
+                }
+                const index = p << 2;
+                const backgroundAlpha = background[index + 3];
+                const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
+                const resultAlpha = alpha + backgroundWeight;
+                output[index] = (foreground[index] * alpha + background[index] * backgroundWeight) / resultAlpha;
+                output[index + 1] = (foreground[index + 1] * alpha + background[index + 1] * backgroundWeight) / resultAlpha;
+                output[index + 2] = (foreground[index + 2] * alpha + background[index + 2] * backgroundWeight) / resultAlpha;
+                output[index + 3] = resultAlpha;
+            }
+        }
+        return;
+    }
+
+    // Fallback for non-little-endian or unaligned byte offsets.
+    for (let y = startY; y < endY; y++) {
+        const rowByteOffset = y * rowStride * 4;
+        const startByte = rowByteOffset + startX * 4;
+        const endByte = rowByteOffset + endX * 4;
+        output.set(background.subarray(startByte, endByte), startByte);
+        for (let index = startByte; index < endByte; index += 4) {
+            const alpha = foreground[index + 3];
+            if (alpha === 0) continue;
+            if (alpha === 255) {
+                output[index] = foreground[index];
+                output[index + 1] = foreground[index + 1];
+                output[index + 2] = foreground[index + 2];
+                output[index + 3] = 255;
+                continue;
+            }
+            const backgroundAlpha = background[index + 3];
+            const backgroundWeight = backgroundAlpha * (255 - alpha) / 255;
+            const resultAlpha = alpha + backgroundWeight;
+            output[index] = (foreground[index] * alpha + background[index] * backgroundWeight) / resultAlpha;
+            output[index + 1] = (foreground[index + 1] * alpha + background[index + 1] * backgroundWeight) / resultAlpha;
+            output[index + 2] = (foreground[index + 2] * alpha + background[index + 2] * backgroundWeight) / resultAlpha;
+            output[index + 3] = resultAlpha;
+        }
     }
 }

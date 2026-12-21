@@ -33,5 +33,59 @@ describe('native layer composition', () => {
         const data = new Uint8ClampedArray(4);
         expect(() => compositeNativeLayers(data, new Uint8ClampedArray(8), new Uint8ClampedArray(4))).toThrow();
         expect(() => compositeNativeLayers(data, new Uint8ClampedArray(4), data)).toThrow();
+        expect(() => compositeNativeLayers(data, new Uint8ClampedArray(4), new Uint8ClampedArray(4), { x: 0, y: 0, width: 1, height: 1 }, 0)).toThrow();
+        expect(() => compositeNativeLayers(new Uint8ClampedArray(12), new Uint8ClampedArray(12), new Uint8ClampedArray(12), { x: 0, y: 0, width: 1, height: 1 }, 2)).toThrow();
+    });
+
+    it('matches full-buffer compositing byte for byte inside a clipped rectangle and leaves outside pixels untouched', () => {
+        const width = 8, height = 6;
+        const background = new Uint8ClampedArray(width * height * 4);
+        const foreground = new Uint8ClampedArray(width * height * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                background[i] = (x * 31 + y * 17) & 255;
+                background[i + 1] = (x * 13 + y * 43) & 255;
+                background[i + 2] = (x * 7 + y * 59) & 255;
+                background[i + 3] = (x + y) % 3 === 0 ? 0 : (x + y) % 3 === 1 ? 180 : 255;
+                const mode = (x * 5 + y * 3) % 4;
+                foreground[i] = (x * 29 + 11) & 255;
+                foreground[i + 1] = (y * 37 + 23) & 255;
+                foreground[i + 2] = ((x + y) * 19 + 5) & 255;
+                foreground[i + 3] = mode === 0 ? 0 : mode === 1 ? 255 : mode === 2 ? 128 : 63;
+            }
+        }
+        const fullOutput = new Uint8ClampedArray(background.length);
+        compositeNativeLayers(background, foreground, fullOutput);
+
+        const sentinel = 222;
+        const clippedOutput = new Uint8ClampedArray(background.length).fill(sentinel);
+        const region = { x: 2, y: 1, width: 4, height: 3 };
+        compositeNativeLayers(background, foreground, clippedOutput, region, width);
+
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const inside = x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height;
+                if (inside) {
+                    expect(Array.from(clippedOutput.subarray(i, i + 4))).toEqual(Array.from(fullOutput.subarray(i, i + 4)));
+                } else {
+                    expect(Array.from(clippedOutput.subarray(i, i + 4))).toEqual([sentinel, sentinel, sentinel, sentinel]);
+                }
+            }
+        }
+    });
+
+    it('clamps out-of-bounds regions and ignores empty regions', () => {
+        const width = 4, height = 3;
+        const background = new Uint8ClampedArray(width * height * 4).fill(50);
+        const foreground = new Uint8ClampedArray(width * height * 4);
+        foreground.set([10, 20, 30, 255], 0);
+        const output = new Uint8ClampedArray(background.length).fill(99);
+        compositeNativeLayers(background, foreground, output, { x: 10, y: 10, width: 4, height: 4 }, width);
+        expect(output[0]).toBe(99);
+        compositeNativeLayers(background, foreground, output, { x: -2, y: -1, width: 3, height: 2 }, width);
+        expect(Array.from(output.subarray(0, 4))).toEqual([10, 20, 30, 255]);
+        expect(output[4]).toBe(99);
     });
 });

@@ -7,6 +7,10 @@ export class WindowsTerrainLayer {
   readonly height: number;
   readonly pixels: Uint8ClampedArray<ArrayBuffer>;
   private readonly mask: Uint8Array;
+  private dirtyMinX = Infinity;
+  private dirtyMinY = Infinity;
+  private dirtyMaxX = -1;
+  private dirtyMaxY = -1;
 
   /** Preserve special DOS scenery when no corresponding Windows art exists. */
   static fromLogicalImage(width: number, height: number, image: Uint8ClampedArray): WindowsTerrainLayer {
@@ -65,13 +69,34 @@ export class WindowsTerrainLayer {
   setGroundAt(x: number, y: number, color: number): void { this.update(x, y, color, true); }
   clearGroundAt(x: number, y: number): void { this.update(x, y, 0, false); }
 
+  /** Return and clear the 2× bounding box of terrain changes since the last sync. */
+  consumeDirtyRect(): { x: number; y: number; width: number; height: number } | null {
+    if (this.dirtyMaxX < this.dirtyMinX || this.dirtyMaxY < this.dirtyMinY) return null;
+    const rect = {
+      x: this.dirtyMinX,
+      y: this.dirtyMinY,
+      width: this.dirtyMaxX - this.dirtyMinX + 1,
+      height: this.dirtyMaxY - this.dirtyMinY + 1,
+    };
+    this.dirtyMinX = Infinity;
+    this.dirtyMinY = Infinity;
+    this.dirtyMaxX = -1;
+    this.dirtyMaxY = -1;
+    return rect;
+  }
+
   private update(x: number, y: number, color: number, solid: boolean): void {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= this.logicalWidth || y >= this.logicalHeight) return;
-    const first = y * 2 * this.width + x * 2;
+    const px = x * 2, py = y * 2;
+    const first = py * this.width + px;
     this.writePixel(first, color, solid);
     this.writePixel(first + 1, color, solid);
     this.writePixel(first + this.width, color, solid);
     this.writePixel(first + this.width + 1, color, solid);
+    if (px < this.dirtyMinX) this.dirtyMinX = px;
+    if (py < this.dirtyMinY) this.dirtyMinY = py;
+    if (px + 1 > this.dirtyMaxX) this.dirtyMaxX = px + 1;
+    if (py + 1 > this.dirtyMaxY) this.dirtyMaxY = py + 1;
   }
 
   private writePixel(index: number, color: number, solid: boolean): void {

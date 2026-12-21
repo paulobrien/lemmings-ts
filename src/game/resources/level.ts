@@ -324,6 +324,7 @@ export class Level {
         gameDisplay.initSize(this.width, this.height);
         const native = this.windowsTerrain;
         gameDisplay.setNativeBackground(native?.pixels ?? null, native?.width, native?.height);
+        if (native) gameDisplay.syncNativeBackgroundDirty?.(native.consumeDirtyRect());
         gameDisplay.setBackground(this.groundImage, this.groundMask);
     }
 
