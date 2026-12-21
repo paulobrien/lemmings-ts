@@ -19,8 +19,7 @@ const mock = vi.hoisted(() => {
         onGameTick: { on: vi.fn((handler: () => void) => { tickEvent.handler = handler; }) },
     };
     const level = { name: 'Just dig!', screenPositionX: 0, needCount: 8, releaseCount: 10, timeLimit: 5, render: vi.fn(), renderPreview: vi.fn(), entrances: [], setWindowsTerrain: vi.fn(), getWindowsTerrain: vi.fn(() => undefined) };
-    const guiMouseDownEvent: { handler?: () => void } = {};
-    const event = { on: vi.fn((handler: () => void) => { guiMouseDownEvent.handler = handler; }) };
+    const event = { on: vi.fn() };
     const display = { onMouseDown: event, clear: vi.fn(), redraw: vi.fn(), setScreenPosition: vi.fn(), setNativeSprites: vi.fn(), setNativeBackground: vi.fn() };
     const graphicsError: { handler?: (message?: string) => void } = {};
     const zoomChange: { handler?: (changed?: boolean) => void } = {};
@@ -72,7 +71,7 @@ const mock = vi.hoisted(() => {
     const verifyHints = vi.fn(async (): Promise<'verified' | 'different' | 'unavailable'> => 'verified');
     const verifyWindowsHints = vi.fn(async (): Promise<'verified' | 'different' | 'unavailable'> => 'verified');
     const exampleMove = vi.fn(async (): Promise<{ x: number; y: number; skill: number; gameSeconds: number } | null> => ({ x: 100, y: 60, skill: 8, gameSeconds: 5 }));
-    return { timer, tickEvent, guiMouseDownEvent, victoryCondition, level, display, stage, game, skills, resources, music, midiContext, midiSynth, getWindowsAudioFile, prepareWindowsTerrain, prepareWindowsSprites, prepareWindowsObjects, prepareWindowsPanel, prepareWindowsLevelPreview, renderWindowsLevelPreview, config, getGame, replace, route, endEvent, soundEvent, effects, assignmentEvent, nukeRequest, fastForwardRequest, verifyHints, verifyWindowsHints, exampleMove, graphicsError, zoomChange, viewportChange };
+    return { timer, tickEvent, victoryCondition, level, display, stage, game, skills, resources, music, midiContext, midiSynth, getWindowsAudioFile, prepareWindowsTerrain, prepareWindowsSprites, prepareWindowsObjects, prepareWindowsPanel, prepareWindowsLevelPreview, renderWindowsLevelPreview, config, getGame, replace, route, endEvent, soundEvent, effects, assignmentEvent, nukeRequest, fastForwardRequest, verifyHints, verifyWindowsHints, exampleMove, graphicsError, zoomChange, viewportChange };
 });
 
 vi.mock('vue-router', () => ({
@@ -154,7 +153,6 @@ describe('game view lifecycle', () => {
         mock.timer.speedFactor = 1;
         mock.timer.getGameLeftTimeString.mockReset().mockReturnValue('5-00');
         mock.tickEvent.handler = undefined;
-        mock.guiMouseDownEvent.handler = undefined;
         mock.victoryCondition.getCurrentReleaseRate.mockReset().mockReturnValue(50);
         mock.victoryCondition.getSurvivorsCount.mockReset().mockReturnValue(3);
         mock.route.params.gameType = '1';
@@ -1093,7 +1091,7 @@ describe('game view lifecycle', () => {
         wrapper.unmount();
     });
 
-    it('skips hidden HUD tick updates during active native Windows play while updating savedCount and syncing on pause, resume, user actions and level end', async () => {
+    it('keeps accessible controls synced during active native Windows play while skipping unchanged tick re-renders', async () => {
         localStorage.setItem('lemmings.game-mode.v1', 'windows');
         mock.prepareWindowsPanel.mockResolvedValue({ panel: Array(13).fill({}), nativePanel: Array(13).fill({}), skillIcons: [] });
         let digCount = 10;
@@ -1112,84 +1110,37 @@ describe('game view lifecycle', () => {
         button(wrapper.container, 'Start level').click();
         await flushPromises();
 
-        expect(wrapper.container.querySelector('.saved-count')?.textContent).toBe('Saved 3');
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('5-00');
-        expect(wrapper.container.textContent).toContain('Release rate: 50');
-        expect(button(wrapper.container, 'Dig10')).toBeDefined();
+        const digButton = button(wrapper.container, 'Dig10');
+        digButton.focus();
+        expect(document.activeElement).toBe(digButton);
 
         wrapper.resetUpdates();
-        mock.skills.getSkill.mockClear();
+        for (let tick = 0; tick < 5; tick++) {
+            mock.tickEvent.handler?.();
+            await nextTick();
+        }
+        expect(wrapper.getUpdates()).toBe(0);
+        expect(digButton.textContent?.trim()).toBe('Dig10');
+
         digCount = 7;
         selected = 8;
         rate = 65;
+        saved = 5;
         time = '4-42';
         mock.tickEvent.handler?.();
         await nextTick();
-        expect(wrapper.getUpdates()).toBe(0);
-        expect(mock.skills.getSkill).not.toHaveBeenCalled();
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('5-00');
-        expect(wrapper.container.textContent).toContain('Release rate: 50');
-        expect(button(wrapper.container, 'Dig10')).toBeDefined();
 
-        // savedCount remains visible outside .windows-hidden-controls and updates on ticks.
-        saved = 5;
-        mock.tickEvent.handler?.();
-        await nextTick();
+        expect(wrapper.getUpdates()).toBe(1);
+        expect(document.activeElement).toBe(digButton);
+        expect(digButton.textContent?.trim()).toBe('Dig7');
+        expect(digButton.getAttribute('aria-pressed')).toBe('true');
         expect(wrapper.container.querySelector('.saved-count')?.textContent).toBe('Saved 5');
-        expect(wrapper.container.querySelector('#game-objective')?.textContent).toContain('Saved 5.');
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('5-00');
-        expect(button(wrapper.container, 'Dig10')).toBeDefined();
-
-        // Pausing syncs all hidden HUD refs immediately.
-        button(wrapper.container, 'Pause game').click();
-        await nextTick();
         expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-42');
         expect(wrapper.container.textContent).toContain('Release rate: 65');
-        expect(button(wrapper.container, 'Dig7').getAttribute('aria-pressed')).toBe('true');
 
-        // Resuming re-enables hidden HUD tick skipping; user actions still force-sync.
-        button(wrapper.container, 'Resume').click();
-        await nextTick();
-        digCount = 6;
-        rate = 70;
-        time = '4-30';
         mock.tickEvent.handler?.();
         await nextTick();
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-42');
-        expect(button(wrapper.container, 'Dig7')).toBeDefined();
-
-        wrapper.container.querySelector<HTMLButtonElement>('button[aria-label="Increase release rate"]')!.click();
-        await nextTick();
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-30');
-        expect(wrapper.container.textContent).toContain('Release rate: 70');
-        expect(button(wrapper.container, 'Dig6')).toBeDefined();
-
-        // Canvas GUI pause and resume sync HUD refs.
-        digCount = 5;
-        time = '4-10';
-        mock.tickEvent.handler?.();
-        await nextTick();
-        expect(button(wrapper.container, 'Dig6')).toBeDefined();
-        mock.timer.suspend();
-        mock.guiMouseDownEvent.handler?.();
-        await nextTick();
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-10');
-        expect(button(wrapper.container, 'Dig5')).toBeDefined();
-
-        mock.timer.continue();
-        mock.guiMouseDownEvent.handler?.();
-        await nextTick();
-        digCount = 4;
-        time = '4-00';
-        mock.tickEvent.handler?.();
-        await nextTick();
-        expect(button(wrapper.container, 'Dig5')).toBeDefined();
-
-        // Level end syncs final HUD refs.
-        mock.endEvent.handler?.({ state: GameStateTypes.SUCCEEDED, survivorPercentage: 100 });
-        await nextTick();
-        expect(wrapper.container.querySelector('.time')?.textContent).toBe('4-00');
-        expect(button(wrapper.container, 'Dig4')).toBeDefined();
+        expect(wrapper.getUpdates()).toBe(1);
         wrapper.unmount();
     });
 });
