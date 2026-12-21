@@ -4,8 +4,12 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 
 const origin = 'https://example.test/';
-const oldHtml = '<script type="module" src="/assets/old.js"></script>';
-const newHtml = '<script type="module" src="/assets/new.js"></script><link href="/assets/new.css">';
+const oldHtml = '<meta name="app-shell-build" content="old-build"><script type="module" src="/assets/old.js"></script>';
+const newHtml = '<meta name="app-shell-build" content="new-build"><script type="module" src="/assets/new.js"></script><link href="/assets/new.css">';
+
+function manifestResponse(build: string, assets: string[]) {
+    return new Response(JSON.stringify({ build, assets }), { headers: { 'Content-Type': 'application/json' } });
+}
 
 function worker({ rejectWrites = false, rejectOpen = false } = {}) {
     const entries = new Map<string, Response>([[origin, new Response(oldHtml)], [`${origin}assets/old.js`, new Response('old')]]);
@@ -89,6 +93,7 @@ describe('offline shell updates', () => {
 
             app.stalled.delete(`${origin}assets/old.js`);
             app.network.set(origin, new Response(newHtml));
+            app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
             app.stalled.add(`${origin}assets/new.js`);
             app.network.set(`${origin}assets/new.css`, new Response('style', { headers: { 'Content-Type': 'text/css' } }));
             pending = app.request(origin);
@@ -100,6 +105,7 @@ describe('offline shell updates', () => {
     it('keeps the previous complete shell when an update asset fails, then works offline', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response('new', { headers: { 'Content-Type': 'text/javascript' } }));
         expect(await (await app.request(origin)).text()).toBe(oldHtml);
         expect(await app.entries.get(origin)!.clone().text()).toBe(oldHtml);
@@ -111,6 +117,7 @@ describe('offline shell updates', () => {
     it('publishes the new shell only after its assets are cached and keeps old tab assets', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response('new', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('style', { headers: { 'Content-Type': 'text/css' } }));
         expect(await (await app.request(origin)).text()).toBe(newHtml);
@@ -126,6 +133,7 @@ describe('offline shell updates', () => {
         const configUrl = `${origin}data/config.json`;
         app.entries.set(configUrl, new Response('working config'));
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         for (const path of ['data/config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png']) {
             app.network.set(`${origin}${path}`, new Response('ok'));
         }
@@ -138,6 +146,7 @@ describe('offline shell updates', () => {
     it.each(['data/config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'])('rejects installer HTML fallback for %s without changing the working offline files', async missingPath => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         const paths = ['data/config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
         for (const path of paths) {
             app.entries.set(`${origin}${path}`, new Response(`working ${path}`));
@@ -155,6 +164,7 @@ describe('offline shell updates', () => {
     it('installs a complete shell with its supporting files for offline use', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response('new', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('style', { headers: { 'Content-Type': 'text/css' } }));
         const paths = ['data/config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
@@ -168,6 +178,7 @@ describe('offline shell updates', () => {
     it('keeps the working shell when a new resource body fails after valid headers', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response(new ReadableStream({
             start(controller) { controller.enqueue(new TextEncoder().encode('partial script')); controller.error(new Error('download interrupted')); },
         }), { headers: { 'Content-Type': 'text/javascript' } }));
@@ -180,6 +191,7 @@ describe('offline shell updates', () => {
     it('rejects an HTTP 200 HTML fallback served for a missing hashed asset', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response('new', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('<html>SPA fallback</html>', { headers: { 'Content-Type': 'text/html' } }));
         expect(await (await app.request(origin)).text()).toBe(oldHtml);
@@ -209,6 +221,7 @@ describe('offline shell updates', () => {
         const app = worker({ rejectWrites: true });
         app.entries.clear();
         app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js', 'assets/new.css']));
         app.network.set(`${origin}assets/new.js`, new Response('new', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('style', { headers: { 'Content-Type': 'text/css' } }));
         expect(await (await app.request(origin)).text()).toBe(newHtml);
@@ -224,9 +237,9 @@ describe('offline shell updates', () => {
     it('precaches lazy JS and CSS chunks listed in asset-manifest.json for offline use', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
-        app.network.set(`${origin}asset-manifest.json`, new Response(JSON.stringify({
-            assets: ['assets/new.js', 'assets/new.css', 'assets/game-view.js', 'assets/game-view.css'],
-        }), { headers: { 'Content-Type': 'application/json' } }));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', [
+            'assets/new.js', 'assets/new.css', 'assets/game-view.js', 'assets/game-view.css',
+        ]));
         app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
         app.network.set(`${origin}assets/game-view.js`, new Response('lazy-game', { headers: { 'Content-Type': 'text/javascript' } }));
@@ -242,14 +255,78 @@ describe('offline shell updates', () => {
     it('keeps the previous shell when a lazy chunk listed in asset-manifest.json is unavailable', async () => {
         const app = worker();
         app.network.set(origin, new Response(newHtml));
-        app.network.set(`${origin}asset-manifest.json`, new Response(JSON.stringify({
-            assets: ['assets/new.js', 'assets/new.css', 'assets/game-view.js'],
-        }), { headers: { 'Content-Type': 'application/json' } }));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', [
+            'assets/new.js', 'assets/new.css', 'assets/game-view.js',
+        ]));
         app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
         app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
         app.network.set(`${origin}assets/game-view.js`, new Response('<html>SPA fallback</html>', { headers: { 'Content-Type': 'text/html' } }));
         expect(await (await app.request(origin)).text()).toBe(oldHtml);
         expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
         expect(app.entries.has(`${origin}assets/game-view.js`)).toBe(false);
+    });
+
+    it('keeps the previous shell when asset-manifest.json is missing (404)', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
+        await expect(app.install()).rejects.toThrow('manifest unavailable or invalid');
+        app.goOffline();
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+    });
+
+    it('keeps the previous shell when asset-manifest.json returns a 200 HTML fallback', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, new Response('<html>SPA fallback</html>', { headers: { 'Content-Type': 'text/html' } }));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
+        await expect(app.install()).rejects.toThrow('manifest unavailable or invalid');
+        app.goOffline();
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+    });
+
+    it('keeps the previous shell when asset-manifest.json belongs to a different build', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('old-build', [
+            'assets/old.js', 'assets/old-game-view.js',
+        ]));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        app.network.set(`${origin}assets/old.js`, new Response('old', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/old-game-view.js`, new Response('old-lazy', { headers: { 'Content-Type': 'text/javascript' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
+        await expect(app.install()).rejects.toThrow('does not match document build');
+        app.goOffline();
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+    });
+
+    it('keeps the previous shell when asset-manifest.json omits an entry asset from the HTML', async () => {
+        const app = worker();
+        app.network.set(origin, new Response(newHtml));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js']));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        app.network.set(`${origin}assets/new.css`, new Response('entry-css', { headers: { 'Content-Type': 'text/css' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
+        await expect(app.install()).rejects.toThrow('does not match document assets');
+        app.goOffline();
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+    });
+
+    it('keeps the previous shell when the HTML document has no app-shell-build metadata', async () => {
+        const app = worker();
+        app.network.set(origin, new Response('<script type="module" src="/assets/new.js"></script>'));
+        app.network.set(`${origin}asset-manifest.json`, manifestResponse('new-build', ['assets/new.js']));
+        app.network.set(`${origin}assets/new.js`, new Response('entry', { headers: { 'Content-Type': 'text/javascript' } }));
+        expect(await (await app.request(origin)).text()).toBe(oldHtml);
+        expect(app.entries.has(`${origin}assets/new.js`)).toBe(false);
     });
 });

@@ -41,7 +41,11 @@ describe('production bundle code splitting', () => {
 
         const manifestAsset = outputs.find(item => item.type === 'asset' && item.fileName === 'asset-manifest.json');
         expect(manifestAsset && manifestAsset.type === 'asset').toBe(true);
-        const manifest = JSON.parse(String((manifestAsset as { source: string }).source)) as { assets: string[] };
+        const manifest = JSON.parse(String((manifestAsset as { source: string }).source)) as { build: string; assets: string[] };
+        expect(manifest.build).toMatch(/^[0-9a-f]{16}$/);
+        const htmlAsset = outputs.find(item => item.type === 'asset' && item.fileName === 'index.html');
+        expect(htmlAsset && htmlAsset.type === 'asset').toBe(true);
+        expect(String((htmlAsset as { source: string }).source)).toContain(`<meta name="app-shell-build" content="${manifest.build}">`);
         const expectedAssets = outputs
             .map(item => item.fileName)
             .filter(fileName => /\.(?:js|css)$/.test(fileName))

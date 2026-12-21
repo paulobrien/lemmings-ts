@@ -24,6 +24,12 @@ function isUsableShellResource(url, response) {
   return contentType !== 'text/html';
 }
 
+function readShellBuild(html) {
+  const match = html.match(/<meta\b[^>]*\bname=["']app-shell-build["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/i)
+    || html.match(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\bname=["']app-shell-build["'][^>]*>/i);
+  return match?.[1]?.trim() || '';
+}
+
 // Never replace a working offline document until all of its hashed assets
 // have been cached. Keep old assets for tabs still running the previous build.
 async function cacheShell(cache, response, supportingResources = [], signal) {
@@ -33,24 +39,38 @@ async function cacheShell(cache, response, supportingResources = [], signal) {
     .filter(url => url.origin === base.origin && url.pathname.startsWith(base.pathname) && /\.(?:js|css)$/.test(url.pathname))
     .map(url => url.href);
   if (!resources.some(url => /\.js(?:\?|$)/.test(url))) throw new Error('App shell has no script');
-  const manifestResources = [];
+  const buildId = readShellBuild(html);
+  if (!buildId) throw new Error('App shell build id missing');
   const manifestResponse = await fetch(manifestUrl, { cache: 'no-cache', signal });
   if (signal?.aborted) throw new Error('App shell update timed out');
-  if (manifestResponse.ok) {
-    const manifestType = (manifestResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (manifestType === 'application/json') {
-      const manifest = JSON.parse(await manifestResponse.text());
-      if (!manifest || !Array.isArray(manifest.assets)) throw new Error('Invalid app shell manifest');
-      for (const entry of manifest.assets) {
-        if (typeof entry !== 'string') throw new Error('Invalid app shell manifest');
-        const url = new URL(entry, base);
-        if (url.origin === base.origin && url.pathname.startsWith(base.pathname) && /\.(?:js|css)$/.test(url.pathname)) {
-          manifestResources.push(url.href);
-        }
-      }
+  const manifestType = (manifestResponse.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!manifestResponse.ok || manifestType !== 'application/json') {
+    throw new Error('App shell manifest unavailable or invalid');
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(await manifestResponse.text());
+  } catch {
+    throw new Error('Invalid app shell manifest');
+  }
+  if (!manifest || typeof manifest !== 'object' || typeof manifest.build !== 'string' || manifest.build !== buildId) {
+    throw new Error('App shell manifest does not match document build');
+  }
+  if (!Array.isArray(manifest.assets) || manifest.assets.length === 0) {
+    throw new Error('Invalid app shell manifest');
+  }
+  const manifestResources = [];
+  for (const entry of manifest.assets) {
+    if (typeof entry !== 'string' || !entry.trim()) throw new Error('Invalid app shell manifest');
+    const url = new URL(entry, base);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || !/\.(?:js|css)$/.test(url.pathname)) {
+      throw new Error('Invalid app shell manifest');
     }
-  } else if (manifestResponse.status !== 404) {
-    throw new Error('App shell manifest unavailable');
+    manifestResources.push(url.href);
+  }
+  const manifestSet = new Set(manifestResources);
+  if (resources.some(url => !manifestSet.has(url))) {
+    throw new Error('App shell manifest does not match document assets');
   }
   // SPA hosts may answer a missing hashed asset with their HTML fallback and
   // status 200. Do not commit a shell until each asset is actually usable.
